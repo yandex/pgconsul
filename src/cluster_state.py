@@ -53,35 +53,37 @@ class ClusterState:
         kind = self.operation.get('type')
         if kind not in ('idle', 'durability_transition', 'failover', 'switchover'):
             raise ValueError('Unknown cluster operation')
-        if kind == 'idle' and (
-            len(self.possible_write_configurations) != 1
-            or self.operation.get('phase') is not None
-            or self.possible_write_configurations[-1].primary != self.desired_primary
-        ):
-            raise ValueError('Invalid idle cluster state')
-        if kind == 'durability_transition' and (
-            self.operation.get('phase') != 'in_progress'
-            or len(self.possible_write_configurations) != 2
-            or any(config.primary != self.desired_primary for config in self.possible_write_configurations)
-        ):
-            raise ValueError('Invalid durability transition')
-        if self.operation.get('phase') == 'promoting' and self.possible_write_configurations[-1].primary != self.desired_primary:
-            raise ValueError('Promotion target differs from desired primary')
-        if kind == 'failover' and self.operation.get('phase') not in ('voting', 'promoting'):
-            raise ValueError('Invalid failover phase')
-        if kind == 'failover' and self.operation.get('phase') == 'promoting' and len(self.possible_write_configurations) < 2:
-            raise ValueError('Failover target is missing its source')
-        if kind == 'switchover' and self.operation.get('phase') not in ('tuning_ssn', 'promoting'):
-            raise ValueError('Invalid switchover phase')
-        if kind == 'switchover' and (
-            len(self.possible_write_configurations) not in (1, 2)
-            or (self.operation.get('phase') == 'promoting' and len(self.possible_write_configurations) != 2)
-        ):
-            raise ValueError('Invalid switchover configurations')
-        if kind == 'failover' and self.operation['phase'] == 'voting':
-            if not all(key in self.operation for key in ('previous_primary', 'source_operation', 'electorate', 'deadline')):
+        phase = self.operation.get('phase')
+        if kind == 'idle':
+            if (
+                len(self.possible_write_configurations) != 1
+                or phase is not None
+                or self.possible_write_configurations[-1].primary != self.desired_primary
+            ):
+                raise ValueError('Invalid idle cluster state')
+        elif kind == 'durability_transition':
+            if (
+                phase != 'in_progress'
+                or len(self.possible_write_configurations) != 2
+                or any(config.primary != self.desired_primary for config in self.possible_write_configurations)
+            ):
+                raise ValueError('Invalid durability transition')
+        elif kind == 'failover':
+            if phase == 'promoting' and self.possible_write_configurations[-1].primary != self.desired_primary:
+                raise ValueError('Promotion target differs from desired primary')
+            if phase not in ('voting', 'promoting'):
+                raise ValueError('Invalid failover phase')
+            if phase == 'promoting' and len(self.possible_write_configurations) < 2:
+                raise ValueError('Failover target is missing its source')
+            if phase == 'voting' and not all(key in self.operation for key in ('previous_primary', 'source_operation', 'electorate', 'deadline')):
                 raise ValueError('Incomplete failover vote')
-        if kind == 'switchover':
+        elif kind == 'switchover':
+            if phase == 'promoting' and self.possible_write_configurations[-1].primary != self.desired_primary:
+                raise ValueError('Promotion target differs from desired primary')
+            if phase not in ('tuning_ssn', 'promoting'):
+                raise ValueError('Invalid switchover phase')
+            if len(self.possible_write_configurations) not in (1, 2) or (phase == 'promoting' and len(self.possible_write_configurations) != 2):
+                raise ValueError('Invalid switchover configurations')
             if not all(key in self.operation for key in ('request_id', 'source', 'target', 'original_members', 'deadline')):
                 raise ValueError('Incomplete switchover')
 
