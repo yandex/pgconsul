@@ -21,26 +21,31 @@ class ElectionError(Exception):
 
 
 class StatusChangeError(ElectionError):
+
     def __str__(self):
         return 'Failed to change election status.'
 
 
 class NoWinnerError(ElectionError):
+
     def __str__(self):
         return 'No winner found in election.'
 
 
 class VoteFailError(ElectionError):
+
     def __str__(self):
         return 'Failed to vote in election.'
 
 
 class CleanupError(ElectionError):
+
     def __str__(self):
         return 'Failed to clean up current votes.'
 
 
 class ElectionTimeout(ElectionError):
+
     def __str__(self):
         return 'Election process timed out.'
 
@@ -129,9 +134,8 @@ class FailoverElection(object):
                 raise CleanupError
 
     def _await_election_status(self, status):
-        if not helpers.await_for(
-            lambda: self._zk.get_election_status() == status, self._timeout, f'election status {status}'
-        ):
+        if not helpers.await_for(lambda: self._zk.get_election_status() == status, self._timeout,
+                                 f'election status {status}'):
             raise ElectionTimeout
 
     def _await_lock_holder_fits(self, lock, condition, condition_name):
@@ -160,9 +164,9 @@ class FailoverElection(object):
             if not self._zk.try_acquire_lock(self._zk.PRIMARY_LOCK_PATH, timeout=self._timeout):
                 return False
             if not self._await_lock_holder_fits(
-                self._zk.ELECTION_MANAGER_LOCK_PATH,
-                lambda holder: holder is None,
-                f'lock {self._zk.ELECTION_MANAGER_LOCK_PATH} is empty',
+                    self._zk.ELECTION_MANAGER_LOCK_PATH,
+                    lambda holder: holder is None,
+                    f'lock {self._zk.ELECTION_MANAGER_LOCK_PATH} is empty',
             ):
                 raise ElectionTimeout
             if self._zk.get_election_status() == STATUS_FAILED:
@@ -196,9 +200,9 @@ class FailoverElection(object):
         if winner_host == helpers.get_hostname():
             return self._zk.try_acquire_lock(self._zk.PRIMARY_LOCK_PATH, timeout=self._timeout)
         if not self._await_lock_holder_fits(
-            self._zk.PRIMARY_LOCK_PATH,
-            lambda holder: holder is not None,
-            f'lock {self._zk.PRIMARY_LOCK_PATH} is not empty',
+                self._zk.PRIMARY_LOCK_PATH,
+                lambda holder: holder is not None,
+                f'lock {self._zk.PRIMARY_LOCK_PATH} is not empty',
         ):
             self._write_election_status(STATUS_FAILED)
             raise ElectionTimeout

@@ -122,7 +122,9 @@ def initzk(opts, conf):
     to members` names or checks if it has been done earlier.
     """
     try:
-        zk: Zookeeper = create_zk(config=conf,)
+        zk: Zookeeper = create_zk(
+            config=conf,
+        )
     except Exception as exc:
         # ZK is unreachable: connection failure is indistinguishable from "not initialized".
         if opts.test:
@@ -157,7 +159,12 @@ def switchover(opts, conf):
         logging.warning('The -y/--yes option is deprecated and will be removed soon')
     try:
         switch = utils.Switchover(
-            conf=conf, primary=opts.primary, timeline=opts.timeline, new_primary=opts.destination, timeout=opts.timeout, from_cli=True,
+            conf=conf,
+            primary=opts.primary,
+            timeline=opts.timeline,
+            new_primary=opts.destination,
+            timeout=opts.timeout,
+            from_cli=True,
         )
         if opts.reset:
             return switch.reset(force=True)
@@ -297,11 +304,9 @@ def parse_args():
     """
     Parse multiple commands.
     """
-    arg = argparse.ArgumentParser(
-        description="""
+    arg = argparse.ArgumentParser(description="""
         pgconsul utility
-        """
-    )
+        """)
     arg.add_argument(
         '-c',
         '--config',
@@ -452,9 +457,7 @@ def parse_args():
         default=False,
         action='store_true',
     )
-    reset_all_arg.add_argument(
-        '-t', '--timeout', help='Set timeout for reset all command', type=int, default=5 * 60
-    )
+    reset_all_arg.add_argument('-t', '--timeout', help='Set timeout for reset all command', type=int, default=5 * 60)
     reset_all_arg.set_defaults(action=reset_all)
 
     try:

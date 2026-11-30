@@ -53,7 +53,9 @@ class ReplicationSlotManager:
         except ZookeeperException as e:
             logging.warning(
                 'Could not get slot lock holders. %s '
-                'Can not handle replication slots. We will skip it this time', e, exc_info=True
+                'Can not handle replication slots. We will skip it this time',
+                e,
+                exc_info=True
             )
             return
 
@@ -160,9 +162,7 @@ class ReplicationSlotManager:
         self._drop_countdown = {}
 
 
-def create_replication_slot_manager(
-    config: RawConfigParser, db: Postgres, zk: Zookeeper
-) -> ReplicationSlotManager:
+def create_replication_slot_manager(config: RawConfigParser, db: Postgres, zk: Zookeeper) -> ReplicationSlotManager:
     """Factory: create ReplicationSlotManager from config object."""
     slot_config = ReplicationSlotManagerConfig(
         replication_slots_polling=config.getboolean('global', 'replication_slots_polling'),

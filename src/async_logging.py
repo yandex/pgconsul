@@ -13,7 +13,6 @@ import traceback
 from configparser import RawConfigParser
 from logging.handlers import QueueHandler, QueueListener
 
-
 _queue_listener: QueueListener | None = None
 
 
@@ -21,6 +20,7 @@ class _SilentDropQueueHandler(QueueHandler):
     """
     QueueHandler that silently drops logs when queue is full.
     """
+
     def enqueue(self, record: logging.LogRecord) -> None:
         """
         Enqueue record if queue not full, otherwise drop silently.
@@ -38,7 +38,10 @@ def setup_async_logging(config: RawConfigParser, level: int, format: str, is_for
     global _queue_listener
 
     if _queue_listener is not None:
-        print('WARNING: Async logging already initialized. Call shutdown_async_logging() first if reinitialization is needed.', file=sys.stderr)
+        print(
+            'WARNING: Async logging already initialized. Call shutdown_async_logging() first if reinitialization is needed.',
+            file=sys.stderr
+        )
         return
 
     queue_size = int(config.get('global', 'async_log_queue_size'))

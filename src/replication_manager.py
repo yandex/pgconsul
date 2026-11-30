@@ -26,6 +26,7 @@ class ReplicationManagerConfig:
 
 
 class ReplicationManager:
+
     def __init__(self, config: ReplicationManagerConfig, db: Postgres, _zk: Zookeeper):
         self._config = config
         self._db = db
@@ -36,10 +37,7 @@ class ReplicationManager:
         # Choose removal strategy based on configuration
         my_hostname = helpers.get_hostname()
         # Always use DelayedListRemovalStrategy, with delay=0 for immediate removal
-        self._removal_strategy = DelayedListRemovalStrategy(
-            my_hostname,
-            self._config.quorum_removal_delay
-        )
+        self._removal_strategy = DelayedListRemovalStrategy(my_hostname, self._config.quorum_removal_delay)
         if self._config.quorum_removal_delay > 0:
             logging.info(f'Using DelayedListRemovalStrategy with delay {self._config.quorum_removal_delay}s')
         else:
@@ -72,13 +70,15 @@ class ReplicationManager:
             self._async_waiting_timestamp = None
             return replication_type
 
-
     def _get_needed_replication_type_without_await_before_async(self, db_state: DbState, ha_replics):
         """
         return replication type we should set at this moment
         """
         # Number of alive-and-well replica instances
-        streaming_replicas = {i.require('application_name') for i in cast(ReplicaInfos, db_state.require('replics_info')) if i.require('state') == 'streaming'}
+        streaming_replicas = {
+            i.require('application_name')
+            for i in cast(ReplicaInfos, db_state.require('replics_info')) if i.require('state') == 'streaming'
+        }
         replics_number = len(streaming_replicas & {helpers.app_name_from_fqdn(host) for host in ha_replics})
 
         metric = self._config.change_replication_metric
@@ -92,13 +92,17 @@ class ReplicationManager:
         if 'time' in metric:
             current_day = time.localtime().tm_wday
             current_hour = time.localtime().tm_hour
-            sync_hours = self._config.weekend_change_hours if current_day in (5, 6) else self._config.weekday_change_hours
+            sync_hours = self._config.weekend_change_hours if current_day in (
+                5, 6
+            ) else self._config.weekday_change_hours
 
             start, stop = [int(i) for i in sync_hours.split('-')]
             if not start <= current_hour <= stop:
                 key = 'end' if current_day in (5, 6) else 'day'
-                logging.debug("Needed repl type is sync, because current_hour %d in [%d, %d] interval (see week%s_change_hours option)",
-                            current_hour, start, stop, key)
+                logging.debug(
+                    "Needed repl type is sync, because current_hour %d in [%d, %d] interval (see week%s_change_hours option)",
+                    current_hour, start, stop, key
+                )
                 return 'sync'
 
         if 'load' in metric:
@@ -110,13 +114,14 @@ class ReplicationManager:
                 logging.warning('Could not get sessions ratio, defaulting to sync', exc_info=True)
                 return 'sync'
             if ratio >= over:
-                logging.debug("Needed repl type is async, because current sessions ratio %f > overload_sessions_ratio %f",
-                            ratio, over)
+                logging.debug(
+                    "Needed repl type is async, because current sessions ratio %f > overload_sessions_ratio %f", ratio,
+                    over
+                )
                 return 'async'
 
         logging.debug("Needed repl type is sync by default")
         return 'sync'
-
 
     def should_close(self) -> bool:
         """
@@ -136,7 +141,10 @@ class ReplicationManager:
             time.sleep(self._config.primary_unavailability_timeout)
             info = self._db.get_replics_info(cast(str, self._db.role))
 
-        connected = sum(x.require('sync_state') == 'quorum' and int(cast(int, x.require('reply_time_ms'))) / 1000 > self._zk_fail_timestamp for x in info)
+        connected = sum(
+            x.require('sync_state') == 'quorum' and int(cast(int, x.require('reply_time_ms'))) /
+            1000 > self._zk_fail_timestamp for x in info
+        )
         repl_state = self._db.get_replication_state()
         if repl_state.mode == 'async':
             return False
@@ -191,30 +199,28 @@ class ReplicationManager:
             added = set(quorum) - set(self._previous_quorum)
             removed = set(self._previous_quorum) - set(quorum)
             logging.info(
-                'QUORUM-HOSTS-CHANGED in ZK: from %s to %s (added: %s, removed: %s)',
-                sorted(self._previous_quorum),
+                'QUORUM-HOSTS-CHANGED in ZK: from %s to %s (added: %s, removed: %s)', sorted(self._previous_quorum),
                 sorted(quorum),
                 sorted(added) if added else 'none',
                 sorted(removed) if removed else 'none'
             )
         self._previous_quorum = quorum.copy() if quorum else []
-        
+
         # Apply removal strategy: may keep replicas that temporarily lost quorum locks
         # to prevent mass removal during network flaps (see DelayedListRemovalStrategy)
         quorum_hosts_final = self._removal_strategy.get_hosts_to_keep(quorum, quorum_hosts)
-        
+
         if set(quorum_hosts_final) == set(quorum) and repl_state != 'async':
             logging.debug('We should not change replication type here.')
             return
-        
+
         # Log quorum hosts change for easy log search
         if set(quorum_hosts_final) != set(quorum):
             logging.info(
-                'QUORUM-HOSTS-CHANGED: Quorum hosts are changing from %s to %s',
-                sorted(quorum),
+                'QUORUM-HOSTS-CHANGED: Quorum hosts are changing from %s to %s', sorted(quorum),
                 sorted(quorum_hosts_final)
             )
-        
+
         if self.change_replication_to_quorum(quorum_hosts_final):
             self._zk.write_quorum(quorum_hosts_final)
             if repl_state == 'async':
@@ -251,7 +257,9 @@ class ReplicationManager:
         if reset_sync_replication_in_zk:
             self._zk.clear_quorum()
         logging.warning("We should kill synchronous replication here.")
-        return self._ssn.apply_and_persist('', 'Turning synchronous replication OFF.', 'Turned synchronous replication OFF.')
+        return self._ssn.apply_and_persist(
+            '', 'Turning synchronous replication OFF.', 'Turned synchronous replication OFF.'
+        )
 
     def change_replication_to_sync_host(self, sync_replica):
         quorum_hosts = [sync_replica]
@@ -295,23 +303,19 @@ def build_replication_manager_config(config: RawConfigParser) -> ReplicationMana
         ReplicationManagerConfig instance
     """
     quorum_removal_delay = config.getfloat('primary', 'quorum_removal_delay')
-    
+
     # Validate and adjust quorum_removal_delay
     if quorum_removal_delay < 0:
-        logging.warning(
-            'quorum_removal_delay is negative (%s), setting to 0 (immediate removal)',
-            quorum_removal_delay
-        )
+        logging.warning('quorum_removal_delay is negative (%s), setting to 0 (immediate removal)', quorum_removal_delay)
         quorum_removal_delay = 0
     elif quorum_removal_delay > 120:
         logging.warning(
             'quorum_removal_delay is set to %s seconds, which is quite large. '
             'This may lead to prolonged unavailability in case of replica failures. '
-            'Recommended range: 0-60 seconds. Setting to 120 seconds.',
-            quorum_removal_delay
+            'Recommended range: 0-60 seconds. Setting to 120 seconds.', quorum_removal_delay
         )
         quorum_removal_delay = 120
-    
+
     return ReplicationManagerConfig(
         priority=config.getint('global', 'priority'),
         primary_unavailability_timeout=config.getfloat('replica', 'primary_unavailability_timeout'),
@@ -337,7 +341,7 @@ def create_replication_manager(config: RawConfigParser, db, zk):
         ReplicationManager instance
     """
     replication_config = build_replication_manager_config(config)
-    
+
     return ReplicationManager(
         replication_config,
         db,

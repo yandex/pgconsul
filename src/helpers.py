@@ -165,7 +165,9 @@ def get_lockpath_prefix():
 
 def get_oldest_replica(replics_info: ReplicaInfos):
     # ORDER BY write_location_diff ASC, priority DESC, including legacy errors.
-    replics = sorted(replics_info, key=lambda x: (x.require('write_location_diff'), -int(x.require('priority'))))  # type: ignore
+    replics = sorted(
+        replics_info, key=lambda x: (x.require('write_location_diff'), -int(x.require('priority')))
+    )  # type: ignore
     return replics[0].require('application_name') if replics else None
 
 
@@ -212,6 +214,7 @@ def return_none_on_error(func):
 
 
 def return_none_on_false(func):
+
     @wraps(func)
     def wrapper(*args, **kwargs):
         if func(*args, **kwargs):
@@ -279,6 +282,7 @@ def _write_status_file(db_state: DbState | None, zk_state: ZkState, path: str, *
 
 
 def func_name_logger(func):
+
     @wraps(func)
     def wrapper(*args, **kwargs):
         logging.info('Called: {}'.format(func.__name__))
@@ -288,8 +292,11 @@ def func_name_logger(func):
 
 
 def decorate_all_class_methods(decorator):
+
     def class_decorator(Cls):
+
         class NewCls(object):
+
             def __init__(self, *args, **kwargs):
                 self.oInstance = Cls(*args, **kwargs)
 
@@ -318,6 +325,7 @@ def decorate_all_class_methods(decorator):
 
 
 class IterationTimer:
+
     def __init__(self):
         self.start = time.time()
 

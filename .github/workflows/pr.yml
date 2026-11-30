@@ -22,9 +22,26 @@ jobs:
   unit:
     uses: ./.github/workflows/docker-unit.yml
 
+  lint:
+    name: ${{ matrix.tool }}
+    runs-on: ubuntu-22.04
+    strategy:
+      matrix:
+        tool: [yapf]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.10'
+      - name: Install tox
+        run: pip install tox
+      - name: Check
+        run: tox -e ${{ matrix.tool }}
+
   behave:
     name: behave
-    needs: [mypy, unit]
+    needs: [mypy, unit, lint]
     if: ${{ success() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     uses: ./.github/workflows/docker-behave.yml
 

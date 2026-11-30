@@ -17,7 +17,7 @@ class DelayedListRemovalStrategy:
     
     When delay is 0, elements are removed immediately.
     """
-    
+
     def __init__(self, my_hostname: str, delay: float):
         """
         Args:
@@ -27,17 +27,17 @@ class DelayedListRemovalStrategy:
         self._my_hostname = my_hostname
         self._delay = delay
         self._removal_timestamps: dict[str, float] = {}
-    
+
     def should_remove_host(self, host: str, current_quorum: list[str], quorum_hosts: list[str]) -> bool:
         """
         Returns True if enough time has passed since the host disappeared.
         """
         if host not in self._removal_timestamps:
             return False
-        
+
         time_since_disappeared = time.monotonic() - self._removal_timestamps[host]
         should_remove = time_since_disappeared >= self._delay
-        
+
         if should_remove:
             # Clean up timestamp after removal decision to prevent memory leak
             del self._removal_timestamps[host]
@@ -50,9 +50,9 @@ class DelayedListRemovalStrategy:
                 f'Host {host} kept in list (disappeared {time_since_disappeared:.1f}s ago, '
                 f'delay is {self._delay}s)'
             )
-        
+
         return should_remove
-    
+
     def on_host_disappeared(self, host: str) -> None:
         """Records the time of the host's first disappearance."""
         if host not in self._removal_timestamps:
@@ -61,17 +61,15 @@ class DelayedListRemovalStrategy:
                 f'Host {host} disappeared from active set, starting removal countdown '
                 f'(delay: {self._delay}s)'
             )
-    
+
     def on_host_returned(self, host: str) -> None:
         """Clears the timestamp for the returned host."""
         if host in self._removal_timestamps:
             time_was_gone = time.monotonic() - self._removal_timestamps[host]
-            logging.info(
-                f'Host {host} returned to active set after {time_was_gone:.1f}s, '
-                f'cancelling removal'
-            )
+            logging.info(f'Host {host} returned to active set after {time_was_gone:.1f}s, '
+                         f'cancelling removal')
             del self._removal_timestamps[host]
-    
+
     def get_hosts_to_keep(self, current_quorum: list[str], quorum_hosts: list[str]) -> list[str]:
         """
         Returns the list of hosts to keep in quorum.
@@ -87,17 +85,17 @@ class DelayedListRemovalStrategy:
             List of hosts for the final quorum
         """
         result = set(quorum_hosts)
-        
+
         for host in current_quorum:
             if host not in quorum_hosts:
                 # Skip removal delay logic for own host - it cannot disappear from its own perspective
                 if host == self._my_hostname:
                     continue
-                    
+
                 self.on_host_disappeared(host)
                 if not self.should_remove_host(host, current_quorum, quorum_hosts):
                     result.add(host)
             else:
                 self.on_host_returned(host)
-        
+
         return list(result)

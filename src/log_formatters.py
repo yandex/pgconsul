@@ -46,7 +46,7 @@ def format_zk_state_for_log(zk_state: ZkState | None) -> str:
 
     lines = []
     lines.append('ZK State:')
-    
+
     # Timeline
     timeline = zk_state.timeline
     lines.append('  Timeline: %s' % timeline)
@@ -134,8 +134,7 @@ def format_replics_info_for_log(replics_info: ReplicaInfos) -> str:
     lines = ['Replicas (%d):' % len(replics_info)]
     for r in replics_info:
         lines.append(
-            '  - %s: state=%s, sync=%s, lag=%sms, sent_lsn=%s, write_lsn=%s, replay_lsn=%s'
-            % (
+            '  - %s: state=%s, sync=%s, lag=%sms, sent_lsn=%s, write_lsn=%s, replay_lsn=%s' % (
                 r.client_hostname or 'unknown',
                 r.state or 'unknown',
                 r.sync_state or 'unknown',

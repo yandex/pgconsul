@@ -252,14 +252,11 @@ class Postgres(object):
     @staticmethod
     def _strip_connect_timeout(conn_string: str) -> str:
         """Remove a configured timeout so reconnect() can apply its backoff."""
-        return ' '.join(
-            part for part in conn_string.split()
-            if part.partition('=')[0].lower() != 'connect_timeout'
-        )
+        return ' '.join(part for part in conn_string.split() if part.partition('=')[0].lower() != 'connect_timeout')
 
     def _get_current_connect_timeout(self) -> int:
         return min(
-            self.LOCAL_CONNECT_TIMEOUT_INITIAL * (2 ** self._conn_timeout_count),
+            self.LOCAL_CONNECT_TIMEOUT_INITIAL * (2**self._conn_timeout_count),
             self.LOCAL_CONNECT_TIMEOUT_MAX,
         )
 
@@ -793,7 +790,9 @@ class Postgres(object):
                         logging.debug(f"Skipping non-WAL file (invalid format): {wal} - {e}")
                         continue
 
-            logging.info(f"Found {len(wals_to_upload_list)} WAL files to upload (skipped {len(skipped_non_wal)} non-WAL files)")
+            logging.info(
+                f"Found {len(wals_to_upload_list)} WAL files to upload (skipped {len(skipped_non_wal)} non-WAL files)"
+            )
 
             wals_to_upload_list = wals_to_upload_list[-wals_to_upload:]
             logging.info(f"Selected last {len(wals_to_upload_list)} WAL files for upload")
@@ -822,7 +821,9 @@ class Postgres(object):
         elif action == 'status':
             if self.config.standalone_pooler:
                 try:
-                    sock = socket.create_connection((self.config.pooler_addr, self.config.pooler_port), self.config.pooler_conn_timeout)
+                    sock = socket.create_connection(
+                        (self.config.pooler_addr, self.config.pooler_port), self.config.pooler_conn_timeout
+                    )
                     sock.close()
                     return True, True
                 except socket.error:
@@ -871,7 +872,7 @@ class Postgres(object):
 
     def _get_param_value(self, param):
         cursor = self._exec_query(f'SHOW {param}')
-        (value,) = cursor.fetchone()
+        (value, ) = cursor.fetchone()
         return value
 
     def _alter_system_set_param(self, param: str, value=None, reset=False) -> bool:
@@ -880,6 +881,7 @@ class Postgres(object):
         Raises:
             PostgresConnectionError: if the DB connection is lost.
         """
+
         def equal() -> bool:
             return self._get_param_value(param) == value
 
@@ -953,7 +955,8 @@ class Postgres(object):
         return self._alter_system_set_param('restore_command', self.DISABLED_RESTORE_COMMAND)
 
     def reset_wal_sources_stopped(self):
-        return self._alter_system_stopped('restore_command', None) and self._alter_system_stopped('primary_conninfo', None)
+        return self._alter_system_stopped('restore_command',
+                                          None) and self._alter_system_stopped('primary_conninfo', None)
 
     def resume_restoring_wal(self):
         return self._alter_system_set_param('restore_command', reset=True)
@@ -1083,9 +1086,8 @@ class Postgres(object):
 
     def is_wal_replay_paused(self):
         # Recovery control functions must not be evaluated on a primary.
-        return self._exec_query(
-            'SELECT CASE WHEN pg_is_in_recovery() THEN pg_is_wal_replay_paused() ELSE false END;'
-        ).fetchone()[0]
+        return self._exec_query('SELECT CASE WHEN pg_is_in_recovery() THEN pg_is_wal_replay_paused() ELSE false END;'
+                                ).fetchone()[0]
 
     def ensure_replaying_wal(self):
         self.enable_wal_receiver_if_disabled()
@@ -1118,9 +1120,9 @@ class Postgres(object):
                 logging.debug('primary_conninfo is already empty')
 
             if not helpers.await_for(
-                self._is_wal_receiver_stopped,
-                timeout,
-                'walreceiver to stop',
+                    self._is_wal_receiver_stopped,
+                    timeout,
+                    'walreceiver to stop',
             ):
                 logging.error('Walreceiver did not stop within %.1fs after disable.', timeout)
                 return False
