@@ -3,7 +3,7 @@
 import json
 from dataclasses import dataclass, field, replace
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 
 @dataclass(frozen=True)
@@ -46,7 +46,7 @@ class ClusterState:
     version: int | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
-        if UUID(self.state_id).version != 4 or not isinstance(self.operation, dict):
+        if not isinstance(self.state_id, str) or not self.state_id or not isinstance(self.operation, dict):
             raise ValueError('Invalid cluster state revision')
         if not self.possible_write_configurations:
             raise ValueError('Cluster state has no write configurations')

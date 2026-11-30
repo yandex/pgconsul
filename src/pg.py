@@ -1060,7 +1060,7 @@ class Postgres(object):
                 ('BEGIN', None),
                 ('SET LOCAL synchronous_commit = on', None),
                 ('''CREATE TABLE IF NOT EXISTS public.pgconsul_durability_barrier
-                    (singleton boolean PRIMARY KEY CHECK (singleton), state_id uuid NOT NULL)''', None),
+                    (singleton boolean PRIMARY KEY CHECK (singleton), state_id text NOT NULL)''', None),
                 ('TRUNCATE TABLE public.pgconsul_durability_barrier', None),
                 ('INSERT INTO public.pgconsul_durability_barrier (singleton, state_id) VALUES (true, %s)', (state_id,)),
                 ('COMMIT', None),
