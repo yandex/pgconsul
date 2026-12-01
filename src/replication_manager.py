@@ -93,15 +93,20 @@ class ReplicationManager:
             current_day = time.localtime().tm_wday
             current_hour = time.localtime().tm_hour
             sync_hours = self._config.weekend_change_hours if current_day in (
-                5, 6
+                5,
+                6,
             ) else self._config.weekday_change_hours
 
             start, stop = [int(i) for i in sync_hours.split('-')]
             if not start <= current_hour <= stop:
                 key = 'end' if current_day in (5, 6) else 'day'
                 logging.debug(
-                    "Needed repl type is sync, because current_hour %d in [%d, %d] interval (see week%s_change_hours option)",
-                    current_hour, start, stop, key
+                    "Needed repl type is sync, because current_hour %d in [%d, %d] interval "
+                    "(see week%s_change_hours option)",
+                    current_hour,
+                    start,
+                    stop,
+                    key,
                 )
                 return 'sync'
 
@@ -115,8 +120,9 @@ class ReplicationManager:
                 return 'sync'
             if ratio >= over:
                 logging.debug(
-                    "Needed repl type is async, because current sessions ratio %f > overload_sessions_ratio %f", ratio,
-                    over
+                    "Needed repl type is async, because current sessions ratio %f > overload_sessions_ratio %f",
+                    ratio,
+                    over,
                 )
                 return 'async'
 
@@ -199,10 +205,11 @@ class ReplicationManager:
             added = set(quorum) - set(self._previous_quorum)
             removed = set(self._previous_quorum) - set(quorum)
             logging.info(
-                'QUORUM-HOSTS-CHANGED in ZK: from %s to %s (added: %s, removed: %s)', sorted(self._previous_quorum),
+                'QUORUM-HOSTS-CHANGED in ZK: from %s to %s (added: %s, removed: %s)',
+                sorted(self._previous_quorum),
                 sorted(quorum),
                 sorted(added) if added else 'none',
-                sorted(removed) if removed else 'none'
+                sorted(removed) if removed else 'none',
             )
         self._previous_quorum = quorum.copy() if quorum else []
 
@@ -217,8 +224,9 @@ class ReplicationManager:
         # Log quorum hosts change for easy log search
         if set(quorum_hosts_final) != set(quorum):
             logging.info(
-                'QUORUM-HOSTS-CHANGED: Quorum hosts are changing from %s to %s', sorted(quorum),
-                sorted(quorum_hosts_final)
+                'QUORUM-HOSTS-CHANGED: Quorum hosts are changing from %s to %s',
+                sorted(quorum),
+                sorted(quorum_hosts_final),
             )
 
         if self.change_replication_to_quorum(quorum_hosts_final):
@@ -258,7 +266,9 @@ class ReplicationManager:
             self._zk.clear_quorum()
         logging.warning("We should kill synchronous replication here.")
         return self._ssn.apply_and_persist(
-            '', 'Turning synchronous replication OFF.', 'Turned synchronous replication OFF.'
+            '',
+            'Turning synchronous replication OFF.',
+            'Turned synchronous replication OFF.',
         )
 
     def change_replication_to_sync_host(self, sync_replica):
@@ -295,10 +305,10 @@ class ReplicationManager:
 def build_replication_manager_config(config: RawConfigParser) -> ReplicationManagerConfig:
     """
     Build ReplicationManagerConfig from RawConfigParser with validation.
-    
+
     Args:
         config: RawConfigParser instance with pgconsul configuration
-        
+
     Returns:
         ReplicationManagerConfig instance
     """
@@ -312,7 +322,8 @@ def build_replication_manager_config(config: RawConfigParser) -> ReplicationMana
         logging.warning(
             'quorum_removal_delay is set to %s seconds, which is quite large. '
             'This may lead to prolonged unavailability in case of replica failures. '
-            'Recommended range: 0-60 seconds. Setting to 120 seconds.', quorum_removal_delay
+            'Recommended range: 0-60 seconds. Setting to 120 seconds.',
+            quorum_removal_delay,
         )
         quorum_removal_delay = 120
 
@@ -331,12 +342,12 @@ def build_replication_manager_config(config: RawConfigParser) -> ReplicationMana
 def create_replication_manager(config: RawConfigParser, db, zk):
     """
     Create ReplicationManager instance based on configuration.
-    
+
     Args:
         config: RawConfigParser instance with pgconsul configuration
         db: Postgres instance
         zk: Zookeeper instance
-        
+
     Returns:
         ReplicationManager instance
     """

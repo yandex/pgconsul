@@ -134,13 +134,18 @@ class FailoverElection(object):
                 raise CleanupError
 
     def _await_election_status(self, status):
-        if not helpers.await_for(lambda: self._zk.get_election_status() == status, self._timeout,
-                                 f'election status {status}'):
+        if not helpers.await_for(
+                lambda: self._zk.get_election_status() == status,
+                self._timeout,
+                f'election status {status}',
+        ):
             raise ElectionTimeout
 
     def _await_lock_holder_fits(self, lock, condition, condition_name):
         return helpers.await_for(
-            lambda: condition(self._zk.get_current_lock_holder(lock)), self._timeout, condition_name
+            lambda: condition(self._zk.get_current_lock_holder(lock)),
+            self._timeout,
+            condition_name,
         )
 
     def _write_election_status(self, status):

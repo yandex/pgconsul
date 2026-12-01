@@ -48,14 +48,14 @@ class ReplicationSlotManager:
                     os.path.join(self._zk.HOST_REPLICATION_SOURCES, my_hostname),
                     read_lock=True,
                     catch_except=False,
-                )
+                ),
             )
         except ZookeeperException as e:
             logging.warning(
                 'Could not get slot lock holders. %s '
                 'Can not handle replication slots. We will skip it this time',
                 e,
-                exc_info=True
+                exc_info=True,
             )
             return
 
@@ -63,7 +63,7 @@ class ReplicationSlotManager:
         if not all_hosts:
             logging.warning(
                 'Could not get all hosts list from ZK.'
-                'Can not handle replication slots. We will skip it this time'
+                'Can not handle replication slots. We will skip it this time',
             )
             return
 

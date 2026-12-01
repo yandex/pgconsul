@@ -8,7 +8,6 @@ import logging
 import logging.handlers
 import queue
 import sys
-import threading
 import traceback
 from configparser import RawConfigParser
 from logging.handlers import QueueHandler, QueueListener
@@ -39,8 +38,9 @@ def setup_async_logging(config: RawConfigParser, level: int, format: str, is_for
 
     if _queue_listener is not None:
         print(
-            'WARNING: Async logging already initialized. Call shutdown_async_logging() first if reinitialization is needed.',
-            file=sys.stderr
+            'WARNING: Async logging already initialized. Call shutdown_async_logging() first '
+            'if reinitialization is needed.',
+            file=sys.stderr,
         )
         return
 

@@ -9,7 +9,7 @@ import logging
 import time
 from os import getpid
 
-from . import read_config, zk, helpers
+from . import read_config, helpers
 from .exceptions import SwitchoverException, FailoverException
 from .zk import create_zk, ZookeeperException
 from .types import ReplicaInfo, SwitchoverPlan, SwitchoverPrimaryInfo, SwitchoverState
@@ -99,7 +99,9 @@ class Switchover:
         if timeout is None:
             timeout = self.timeout
         switch_correct = self._initiate_switchover(
-            primary=self._plan.primary, timeline=self._plan.timeline, new_primary=self._new_primary
+            primary=self._plan.primary,
+            timeline=self._plan.timeline,
+            new_primary=self._new_primary,
         )
         if not switch_correct:
             return True
@@ -186,7 +188,9 @@ class Switchover:
 
         if self.primary is None:
             self.primary = helpers.await_for_value(
-                check_primary_lock_holder, self._primary_unavailability_timeout, "Primary holds the leader lock"
+                check_primary_lock_holder,
+                self._primary_unavailability_timeout,
+                "Primary holds the leader lock",
             )
         else:
             self._log.info(f'Use {self.primary} as current primary')
@@ -253,8 +257,12 @@ class Switchover:
         )
         self._log.info('initiating switchover with %s', switchover_task)
         self._lock(self._zk.SWITCHOVER_LOCK_PATH)
-        if not self._zk.write(self._zk.SWITCHOVER_PRIMARY_PATH, switchover_task.to_dict(), preproc=json.dumps,
-                              need_lock=False):
+        if not self._zk.write(
+                self._zk.SWITCHOVER_PRIMARY_PATH,
+                switchover_task.to_dict(),
+                preproc=json.dumps,
+                need_lock=False,
+        ):
             raise SwitchoverException(f'unable to write to {self._zk.SWITCHOVER_PRIMARY_PATH}')
         if not self._zk.write(self._zk.SWITCHOVER_STATE_PATH, 'scheduled', need_lock=False):
             raise SwitchoverException(f'unable to write to {self._zk.SWITCHOVER_STATE_PATH}')
@@ -283,7 +291,7 @@ class Switchover:
             if len(streaming_ha_replicas) >= min_replicas:
                 return replicas
         raise SwitchoverException(
-            f'expected {min_replicas} replicas to appear within {timeout} secs, got {len(streaming_ha_replicas)}'
+            f'expected {min_replicas} replicas to appear within {timeout} secs, got {len(streaming_ha_replicas)}',
         )
 
     def _wait_for_sync_group(self, ha_group, min_replicas=None, timeout=None):
@@ -306,7 +314,7 @@ class Switchover:
             if len(quorum_holders) >= min_replicas:
                 return
         raise SwitchoverException(
-            f'expected {min_replicas} quorum member locks within {timeout} secs, got {len(quorum_holders)}'
+            f'expected {min_replicas} quorum member locks within {timeout} secs, got {len(quorum_holders)}',
         )
 
     def _wait_for_primary(self, timeout=None):
@@ -315,8 +323,11 @@ class Switchover:
         """
         if timeout is None:
             timeout = self.timeout
-        if not helpers.await_for(lambda: self._zk.get_current_lock_holder(self._zk.PRIMARY_LOCK_PATH) not in
-                                 (None, self._plan.primary), timeout, 'new primary to acquire lock'):
+        if not helpers.await_for(
+                lambda: self._zk.get_current_lock_holder(self._zk.PRIMARY_LOCK_PATH) not in (None, self._plan.primary),
+                timeout,
+                'new primary to acquire lock',
+        ):
             raise SwitchoverException(f'no one took primary lock in {timeout} secs')
 
 

@@ -27,7 +27,10 @@ from .types import DbState, ReplicaInfo, ReplicaInfos, ReplicationState, WalRece
 from configparser import RawConfigParser
 
 DEC2INT_TYPE = psycopg2.extensions.new_type(
-    psycopg2.extensions.DECIMAL.values, 'DEC2INT', lambda value, curs: int(value) if value is not None else None
+    psycopg2.extensions.DECIMAL.values,
+    'DEC2INT',
+    lambda value,
+    curs: int(value) if value is not None else None,
 )
 
 TRANSIENT_ERRORS = {
@@ -235,7 +238,7 @@ class Postgres(object):
             "SELECT slot_name FROM pg_replication_slots "
             "WHERE NOT active "
             "AND invalidation_reason = 'wal_removed' "
-            "AND slot_type = 'physical'"
+            "AND slot_type = 'physical'",
         )
         return [r['slot_name'] for r in rows]
 
@@ -338,7 +341,7 @@ class Postgres(object):
                 logging.error(
                     'Could not get data from PostgreSQL. Seems, '
                     'that it is dead. Getting last role from cached '
-                    'file. And trying to reconnect.'
+                    'file. And trying to reconnect.',
                 )
                 prev_state = self.get_prev_state()
                 if prev_state:
@@ -791,7 +794,7 @@ class Postgres(object):
                         continue
 
             logging.info(
-                f"Found {len(wals_to_upload_list)} WAL files to upload (skipped {len(skipped_non_wal)} non-WAL files)"
+                f"Found {len(wals_to_upload_list)} WAL files to upload (skipped {len(skipped_non_wal)} non-WAL files)",
             )
 
             wals_to_upload_list = wals_to_upload_list[-wals_to_upload:]
@@ -822,7 +825,8 @@ class Postgres(object):
             if self.config.standalone_pooler:
                 try:
                     sock = socket.create_connection(
-                        (self.config.pooler_addr, self.config.pooler_port), self.config.pooler_conn_timeout
+                        (self.config.pooler_addr, self.config.pooler_port),
+                        self.config.pooler_conn_timeout,
                     )
                     sock.close()
                     return True, True
@@ -1086,8 +1090,9 @@ class Postgres(object):
 
     def is_wal_replay_paused(self):
         # Recovery control functions must not be evaluated on a primary.
-        return self._exec_query('SELECT CASE WHEN pg_is_in_recovery() THEN pg_is_wal_replay_paused() ELSE false END;'
-                                ).fetchone()[0]
+        return self._exec_query(
+            'SELECT CASE WHEN pg_is_in_recovery() THEN pg_is_wal_replay_paused() ELSE false END;',
+        ).fetchone()[0]
 
     def ensure_replaying_wal(self):
         self.enable_wal_receiver_if_disabled()

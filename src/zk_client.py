@@ -270,12 +270,14 @@ class ZkClient(object):
                     'default_acl': [acl],
                     'auth_data': [
                         (
-                            'digest', '{username}:{password}'.format(
-                                username=self.config.username, password=self.config.password
-                            )
+                            'digest',
+                            '{username}:{password}'.format(
+                                username=self.config.username,
+                                password=self.config.password,
+                            ),
                         ),
                     ],
-                }
+                },
             )
         if self.config.ssl:
             args.update(
@@ -285,7 +287,7 @@ class ZkClient(object):
                     'keyfile': self.config.key,
                     'ca': self.config.ca,
                     'verify_certs': self.config.verify_certs,
-                }
+                },
             )
         self._kazoo = KazooClient(**args)
 

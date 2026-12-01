@@ -142,7 +142,7 @@ def format_replics_info_for_log(replics_info: ReplicaInfos) -> str:
                 r.sent_lsn if r.sent_lsn is not None else 'N/A',
                 r.write_lsn if r.write_lsn is not None else 'N/A',
                 r.replay_lsn if r.replay_lsn is not None else 'N/A',
-            )
+            ),
         )
     return '\n'.join(lines)
 

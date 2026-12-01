@@ -29,7 +29,6 @@ def register_sigterm_handler():
 
 
 def should_run():
-    global _should_run
     return _should_run
 
 
@@ -166,7 +165,8 @@ def get_lockpath_prefix():
 def get_oldest_replica(replics_info: ReplicaInfos):
     # ORDER BY write_location_diff ASC, priority DESC, including legacy errors.
     replics = sorted(
-        replics_info, key=lambda x: (x.require('write_location_diff'), -int(x.require('priority')))
+        replics_info,
+        key=lambda x: (x.require('write_location_diff'), -int(x.require('priority'))),
     )  # type: ignore
     return replics[0].require('application_name') if replics else None
 

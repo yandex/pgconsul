@@ -51,6 +51,6 @@ class PgConnGracePeriod:
         else:
             logging.error(
                 'PostgreSQL connection timed out and the process is not running or its status is unknown. '
-                'Forcing action immediately.'
+                'Forcing action immediately.',
             )
         return True

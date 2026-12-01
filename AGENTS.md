@@ -132,7 +132,7 @@ tox -e mypy
 
 ### Style Rules
 
-- **Maximum line length:** 200 characters (`.flake8`)
+- **Maximum line length:** 120 characters (`.flake8`, MDB `ya make` profile)
 - **Type checking:** mypy with `ignore_missing_imports = True`, `check_untyped_defs = True`
 - All new code must pass: `mypy`
 
