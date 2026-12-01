@@ -848,6 +848,11 @@ class Postgres(object):
         """
         Run pg_rewind on localhost against primary_host
         """
+        # pg_rewind --restore-target-wal needs the target's archive restore command.
+        if not self.reset_wal_sources_stopped():
+            logging.error('Could not reset WAL source settings before rewind. Will retry.')
+            return 1
+
         if self.config.use_replication_slots:
             #
             # We should move pg_replslot directory somewhere before rewind
