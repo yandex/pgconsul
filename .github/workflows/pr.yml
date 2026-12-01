@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-22.04
     strategy:
       matrix:
-        tool: [yapf, flake8]
+        tool: [yapf, flake8, bandit]
     steps:
       - uses: actions/checkout@v7
       - name: Setup Python

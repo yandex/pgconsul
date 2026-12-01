@@ -1,11 +1,11 @@
 [flake8]
-# Match cloud/mdb/flake8.rc, with S (Bandit) checks disabled for this PR.
+# Match cloud/mdb/flake8.rc.
 # E122: continuation line missing indentation or outdented
 # E126: continuation line over-indented for hanging indent
 # E131: continuation line unaligned for hanging indent
 # F401: module imported but unused
 # F541: f-string is missing placeholders
 # W503/W504: line break before or after binary operator
-select = E,F,W,C
+select = E,F,W,C,S
 ignore = E122,E126,E131,F401,F541,W503,W504
 max-line-length = 120

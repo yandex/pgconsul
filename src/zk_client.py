@@ -309,7 +309,7 @@ class ZkClient(object):
     def _sleep_before_reconnect(self):
         """Exponential backoff with jitter."""
         max_sleep = min(self._base_delay * 2**self._failed_inits_count, self.config.max_delay_on_reinit)
-        sleep_time = uniform(0, max_sleep)
+        sleep_time = uniform(0, max_sleep)  # noqa: S311  # nosec B311
         logging.warning(
             "ZK reconnection attempt #%d. Sleeping %.2fs (max: %.2fs, configured max: %ds)",
             self._failed_inits_count,

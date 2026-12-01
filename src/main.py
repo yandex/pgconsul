@@ -1942,7 +1942,8 @@ class Pgconsul:
         """
         log_event('SWITCHOVER STARTED (primary side)', level='warning')
 
-        assert switchover_candidate is not None, "switchover candidate is None"
+        if switchover_candidate is None:
+            raise AssertionError('switchover candidate is None')
 
         self._timings.start('switchover')
 
@@ -2046,7 +2047,8 @@ class Pgconsul:
         return True
 
     def _candidate_is_sync_with_primary(self, replics_info: ReplicaInfos, switchover_candidate):
-        assert switchover_candidate is not None, "switchover candidate is None"
+        if switchover_candidate is None:
+            raise AssertionError('switchover candidate is None')
         candidate_appname = helpers.app_name_from_fqdn(switchover_candidate)
         replica = next(
             (

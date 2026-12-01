@@ -280,14 +280,14 @@ class Postgres(object):
                     os.cpu_count() or 'unknown',
                 )
         except Exception:
-            pass
+            logging.debug('Could not read load average', exc_info=True)
 
         for pressure_file in ('/proc/pressure/cpu', '/proc/pressure/io'):
             try:
                 with open(pressure_file, 'r') as fobj:
                     logging.warning('%s %s=%s', prefix, pressure_file, fobj.read().strip())
             except Exception:
-                pass
+                logging.debug('Could not read pressure metrics from %s', pressure_file, exc_info=True)
 
         logging.warning(
             '%s conn_timeout_count=%d current_timeout=%d',
@@ -499,7 +499,8 @@ class Postgres(object):
             'replay_lsn': 'replay_lsn',
         }
         replay_lag = 'COALESCE(1000*EXTRACT(epoch from replay_lag), 0)::bigint AS replay_lag_msec,'
-        query = """SELECT pid, application_name,
+        # Only fixed SQL fragments are interpolated into this template.
+        query_template = """SELECT pid, application_name,
                     client_hostname, client_addr, state,
                 sent_lsn::text AS sent_lsn,
                 write_lsn::text AS write_lsn,
@@ -519,7 +520,8 @@ class Postgres(object):
                 sync_state FROM pg_stat_replication
                 WHERE application_name != 'pg_basebackup'
                 AND application_name != '{app_name}'
-                AND state = 'streaming'""".format(
+                AND state = 'streaming'"""
+        query = query_template.format(
             current_lsn=wal_func['current_lsn'],
             diff_lsn=wal_func['diff_lsn'],
             app_name=wal_func['app_name'],
@@ -853,23 +855,26 @@ class Postgres(object):
         """
         Run pg_rewind on localhost against primary_host
         """
+        backup_path = os.path.join(self.config.working_dir, 'pgconsul_replslots_backup')
+        restore_slots_from_backup = False
         if self.config.use_replication_slots:
             #
             # We should move pg_replslot directory somewhere before rewind
             # and move it back after it since pg_rewind doesn't do it.
             #
             try:
-                helpers.backup_dir('%s/pg_replslot' % self.pgdata, '/tmp/pgconsul_replslots_backup')
+                helpers.backup_dir(os.path.join(self.pgdata, 'pg_replslot'), backup_path)
+                restore_slots_from_backup = True
             except Exception:
                 logging.warning('Could not backup replication slots before rewinding. Skipping it.')
 
         logging.info('ACTION. Starting pg_rewind')
         res = self._cmd_manager.rewind(self.pgdata, primary_host)
 
-        if self.config.use_replication_slots and res == 0:
-            if os.path.exists('/tmp/pgconsul_replslots_backup'):
+        if restore_slots_from_backup:
+            if res == 0:
                 try:
-                    helpers.backup_dir('/tmp/pgconsul_replslots_backup', '%s/pg_replslot' % self.pgdata)
+                    helpers.backup_dir(backup_path, os.path.join(self.pgdata, 'pg_replslot'))
                 except Exception:
                     logging.warning('Could not restore replication slots after rewinding. Skipping it.')
         return res
@@ -1167,7 +1172,8 @@ class Postgres(object):
         self._exec_query(f'SELECT pg_wal_replay_{pause_or_resume}();')
 
     def check_extension_installed(self, name):
-        cur = self._exec_query(f"SELECT * FROM pg_extension WHERE extname = '{name}';")
+        # The only caller passes the constant extension name 'lwaldump'.
+        cur = self._exec_query(f"SELECT * FROM pg_extension WHERE extname = '{name}';")  # noqa: S608  # nosec B608
         result = cur.fetchall()
         return len(result) == 1
 

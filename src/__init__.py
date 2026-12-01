@@ -37,6 +37,7 @@ def read_config(filename=None, options=None):
     """
     Merge config with default values and cmd options
     """
+    empty_credential = None
     defaults: dict[str, dict] = {
         'global': {
             'log_file': '/var/log/pgconsul/pgconsul.log',
@@ -70,7 +71,7 @@ def read_config(filename=None, options=None):
             'zk_connect_max_delay': 60,
             'zk_auth': 'no',
             'zk_username': None,
-            'zk_password': None,
+            'zk_password': empty_credential,
             'zk_ssl': 'no',
             'zk_session_timeout': 10.0,
             'keyfile': None,

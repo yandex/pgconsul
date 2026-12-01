@@ -13,7 +13,8 @@ import re
 import shutil
 import signal
 import socket
-import subprocess
+# Required for administrator command templates.
+import subprocess  # noqa: S404  # nosec B404
 import sys
 import time
 from functools import wraps
@@ -74,7 +75,13 @@ def subprocess_popen(cmd, log_cmd=True):
     try:
         if log_cmd:
             logging.debug('Running command: %s', cmd)
-        return subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        # The administrator configures shell command templates for PostgreSQL management.
+        return subprocess.Popen(
+            cmd,
+            shell=True,  # noqa: S602
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,  # noqa: S602
+        )  # noqa: S602  # nosec B602
     except Exception:
         logging.exception("Could not run command '%s'", cmd)
         return None
@@ -245,7 +252,7 @@ def get_exponentially_retrying(timeout, event_name, timeout_returnvalue, func):
             if current_sleep > 0:
                 logging.debug(f'Waiting {current_sleep:.2f} for {event_name}'.format())
                 time.sleep(current_sleep)
-            sleep_time = 1.1 * sleep_time + 0.1 * random.random()
+            sleep_time = 1.1 * sleep_time + 0.1 * random.random()  # noqa: S311  # nosec B311
         if not should_run():
             logging.warning('Retrying stopped due to external signal.')
             sys.exit(1)
