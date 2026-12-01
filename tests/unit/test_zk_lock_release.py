@@ -33,8 +33,9 @@ def test_failed_release_removes_all_own_lock_nodes():
     assert client.delete.call_args_list == [
         call('/test/leader/' + LOCK_NODE),
         call('/test/leader/' + READ_NODE),
+        call('/test/leader/metadata'),
     ]
-    assert client.get.call_count == 3
+    assert client.get.call_count == 4
 
 
 def test_failed_release_reports_failed_deletion_but_tries_remaining_nodes():

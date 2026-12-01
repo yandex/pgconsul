@@ -5,7 +5,6 @@ Zookeeper wrapper module. Zookeeper class defined here.
 
 import json
 import logging
-import re
 import time
 from configparser import RawConfigParser
 from dataclasses import dataclass
@@ -224,13 +223,14 @@ class Zookeeper(object):
             logging.exception('Failed to list contenders for lock "%s"', name)
             return False
 
+        # A stale Kazoo handle may leave multiple nodes under this lock path.
+        # Check every child and delete those whose data matches our contender name.
+        contender_name = self._get_lock_contender_name()
         released = True
         for child in children:
-            if not re.fullmatch(r'[0-9a-f]{32}__r?lock__-?\d{10}', child):
-                continue
             contender_path = f'{path}/{child}'
             try:
-                if self._zk_client.get(contender_path) == self._get_lock_contender_name():
+                if self._zk_client.get(contender_path) == contender_name:
                     self._zk_client.delete(contender_path)
             except ZkNoNodeError:
                 continue
