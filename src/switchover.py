@@ -2,11 +2,12 @@
 
 import logging
 import time
+from dataclasses import replace
 from typing import Any
 from uuid import uuid4
 
 from . import helpers
-from .cluster_state import ClusterState, WriteConfiguration
+from .cluster_state import ClusterState, Operation, WriteConfiguration
 from .durability import ssn_for
 from .pg import Postgres
 from .timings import TimingTracker
@@ -23,13 +24,13 @@ class Switchover:
 
     def tick(self, state: ClusterState, db_state: DbState, hostname: str) -> None:
         operation = state.operation
-        if operation['type'] == 'idle' and hostname == state.desired_primary and db_state.role == 'primary':
+        if operation.kind == 'idle' and hostname == state.desired_primary and db_state.role == 'primary':
             self._maybe_start(state, db_state)
-        elif operation['type'] == 'switchover' and operation['phase'] == 'tuning_ssn':
-            if hostname == operation['source'] and db_state.role == 'primary':
+        elif operation.kind == 'switchover' and operation.phase == 'tuning_ssn':
+            if hostname == operation.source and db_state.role == 'primary':
                 self._tune(state)
-        elif operation['type'] == 'switchover' and operation['phase'] == 'promoting':
-            if hostname == operation['source'] and db_state.role == 'primary':
+        elif operation.kind == 'switchover' and operation.phase == 'promoting':
+            if hostname == operation.source and db_state.role == 'primary':
                 self._retire_source(state, db_state)
             elif hostname == state.desired_primary:
                 self._promote_target(state, db_state)
@@ -71,31 +72,31 @@ class Switchover:
             target = max(connected, key=lambda host: (int(self.zk.get_host_prio(host) or 0), host))
         else:
             return
-        operation = {
-            'type': 'switchover', 'phase': 'tuning_ssn', 'request_id': value['request_id'],
-            'source': state.desired_primary, 'target': target, 'original_members': list(source.members),
-            'deadline': time.time() + float(value.get('timeout') or self.config.switchover_rollback_timeout),
-        }
+        operation = Operation(
+            'switchover', 'tuning_ssn', request_id=value['request_id'], source=source.primary,
+            target=target, original_members=source.members,
+            deadline=time.time() + float(value.get('timeout') or self.config.switchover_rollback_timeout),
+        )
         if self.zk.cas_cluster_state(state, state.evolve(operation=operation)):
             self.timings.start('switchover')
             self._set_request_status(value['request_id'], 'in_progress')
 
     def _tune(self, state: ClusterState) -> None:
         operation = state.operation
-        self._set_request_status(operation['request_id'], 'in_progress')
+        self._set_request_status(operation.request_id, 'in_progress')
         request = self.zk.get_switchover_request()
-        request_failed = bool(request and request[0].get('request_id') == operation['request_id'] and request[0].get('status') == 'failed')
-        if request_failed or time.time() >= operation['deadline']:
-            self._set_request_status(operation['request_id'], 'failed')
+        request_failed = bool(request and request[0].get('request_id') == operation.request_id and request[0].get('status') == 'failed')
+        if request_failed or time.time() >= operation.deadline:
+            self._set_request_status(operation.request_id, 'failed')
             if len(state.possible_write_configurations) == 1:
-                updated = self.zk.cas_cluster_state(state, state.evolve(operation={'type': 'idle', 'phase': None}))
+                updated = self.zk.cas_cluster_state(state, state.evolve(operation=Operation('idle')))
             else:
-                updated = self.zk.cas_cluster_state(state, state.evolve(operation={'type': 'durability_transition', 'phase': 'in_progress'}))
+                updated = self.zk.cas_cluster_state(state, state.evolve(operation=Operation('durability_transition', 'in_progress')))
             if updated:
                 self.timings.stop('switchover', track_as='switchover_failure')
             return
         source = state.possible_write_configurations[-1]
-        handoff_members = tuple(sorted((operation['source'], operation['target'])))
+        handoff_members = tuple(sorted((operation.source, operation.target)))
         if source.members != handoff_members:
             if len(state.possible_write_configurations) != 1:
                 self._finish_tuning_transition(state)
@@ -111,10 +112,10 @@ class Switchover:
             return
         if not self.db.write_durability_barrier(state.state_id):
             return
-        target_members = tuple(sorted(set(operation['original_members']) - {operation['source']}))
-        target = WriteConfiguration(self.db.get_next_local_timeline(source.timeline), operation['target'], target_members)
+        target_members = tuple(sorted(set(operation.original_members) - {operation.source}))
+        target = WriteConfiguration(self.db.get_next_local_timeline(source.timeline), operation.target, target_members)
         self.zk.cas_cluster_state(state, state.evolve(
-            desired_primary=operation['target'], operation=dict(operation, phase='promoting'),
+            desired_primary=operation.target, operation=replace(operation, phase='promoting'),
             possible_write_configurations=(source, target),
         ))
 
@@ -129,10 +130,10 @@ class Switchover:
         self.zk.cas_cluster_state(state, state.evolve(possible_write_configurations=(target,)))
 
     def _retire_source(self, state: ClusterState, db_state: DbState) -> None:
-        target = state.operation['target']
+        target = state.operation.target
         relevant = {
-            helpers.app_name_from_fqdn(host) for host in state.operation['original_members']
-            if host != state.operation['source']
+            helpers.app_name_from_fqdn(host) for host in state.operation.original_members
+            if host != state.operation.source
         }
         connected = {
             row.application_name for row in db_state.replics_info or [] if row.state == 'streaming' and row.application_name in relevant
@@ -168,7 +169,7 @@ class Switchover:
             self.db.promote()
             return
         if db_state.role != 'primary':
-            if time.time() >= state.operation['deadline']:
+            if time.time() >= state.operation.deadline:
                 logging.error('Switchover target unavailable after handoff; manual recovery required')
             return
         actual_timeline = self.db.get_primary_timeline()
@@ -185,10 +186,10 @@ class Switchover:
             return
         if not self.db.write_durability_barrier(state.state_id):
             return
-        if not self._set_request_status(state.operation['request_id'], 'done'):
+        if not self._set_request_status(state.operation.request_id, 'done'):
             return
         if self.zk.cas_cluster_state(state, state.evolve(
-            operation={'type': 'idle', 'phase': None}, possible_write_configurations=(target,),
+            operation=Operation('idle'), possible_write_configurations=(target,),
         )):
             self.zk.write_last_switchover_time()
             self.timings.stop('switchover')

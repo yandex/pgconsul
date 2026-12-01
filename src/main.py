@@ -418,7 +418,7 @@ class Pgconsul:
             self._initialize_cluster_state(db_state, hostname)
             return
         operation = state.operation
-        is_handoff_source = operation['type'] == 'switchover' and operation['phase'] == 'promoting' and operation['source'] == hostname
+        is_handoff_source = operation.kind == 'switchover' and operation.phase == 'promoting' and operation.source == hostname
         if db_state.role == 'primary' and hostname != state.desired_primary and not is_handoff_source:
             self.db.pgpooler('stop')
             self.db.stop_archiving_wal()
@@ -428,20 +428,20 @@ class Pgconsul:
 
         if db_state.role == 'primary' and (hostname == state.desired_primary or is_handoff_source):
             expected_timeline = state.possible_write_configurations[0 if is_handoff_source else -1].timeline
-            if operation['phase'] != 'promoting' and self.db.get_primary_timeline() != expected_timeline:
+            if operation.phase != 'promoting' and self.db.get_primary_timeline() != expected_timeline:
                 logging.error('Primary timeline differs from cluster state; manual recovery required')
                 self.db.pgpooler('stop')
                 return
 
         self._refresh_quorum_lease(state, db_state, hostname)
-        if operation['type'] == 'failover':
+        if operation.kind == 'failover':
             if db_state.role is None:
                 self.zk.release_if_hold(self.zk.FAILOVER_MANAGER_LOCK_PATH)
                 if not terminal_state or (db_state.connection_timed_out and not self._pg_conn_grace.should_act(db_state.running)):
                     return
                 if hostname == state.desired_primary:
                     self.db.start_postgresql()
-                elif operation['phase'] == 'promoting' and state.desired_primary and not self.db.is_host_unreachable(state.desired_primary):
+                elif operation.phase == 'promoting' and state.desired_primary and not self.db.is_host_unreachable(state.desired_primary):
                     self._return_to_cluster(state.desired_primary, self.db.role or 'replica', is_dead=True, preserve_ssn=True)
                 return
             if db_state.role == 'replica':
@@ -452,12 +452,12 @@ class Pgconsul:
                 self._slot_manager.handle_slots()
                 if db_state.replics_info is not None:
                     self.zk.write_replics_info(db_state.replics_info, need_lock=False)
-            if operation['phase'] == 'voting' and db_state.role == 'primary' and hostname == state.desired_primary:
+            if operation.phase == 'voting' and db_state.role == 'primary' and hostname == state.desired_primary:
                 fresh = self.zk.get_cluster_state()
                 if fresh is not None and fresh.state_id == state.state_id:
                     self.db.ensure_pooler_started()
             self._failover.tick(state, db_state, hostname)
-            if operation['phase'] == 'promoting' and hostname != state.desired_primary:
+            if operation.phase == 'promoting' and hostname != state.desired_primary:
                 self._follow_desired_primary(state, db_state)
             return
 
@@ -465,7 +465,7 @@ class Pgconsul:
             self.write_host_stat(hostname, db_state)
             self._slot_manager.handle_slots()
             self._failover.tick(state, db_state, hostname)
-            if operation['type'] == 'switchover' and operation['phase'] == 'promoting':
+            if operation.kind == 'switchover' and operation.phase == 'promoting':
                 self._switchover.tick(state, db_state, hostname)
                 if hostname != state.desired_primary:
                     self._turn_to_standby_target(state, db_state)
@@ -477,10 +477,10 @@ class Pgconsul:
             if not terminal_state or (db_state.connection_timed_out and not self._pg_conn_grace.should_act(db_state.running)):
                 return
             if state.desired_primary == hostname:
-                if operation['type'] == 'switchover' and operation['phase'] == 'promoting' and time.time() >= operation['deadline']:
+                if operation.kind == 'switchover' and operation.phase == 'promoting' and time.time() >= operation.deadline:
                     logging.error('Switchover target is unavailable after handoff; manual recovery may be required')
                 self.db.start_postgresql()
-            elif state.desired_primary and operation['phase'] == 'promoting' and not self.db.is_host_unreachable(state.desired_primary):
+            elif state.desired_primary and operation.phase == 'promoting' and not self.db.is_host_unreachable(state.desired_primary):
                 self._return_to_cluster(state.desired_primary, self.db.role or 'replica', is_dead=True, preserve_ssn=True)
             return
 
@@ -496,12 +496,12 @@ class Pgconsul:
             self.write_host_stat(hostname, db_state)
         if db_state.timeline is not None:
             self.zk.write_timeline(self.db.get_primary_timeline(), need_lock=False)
-        if operation['type'] == 'switchover':
-            if operation['phase'] == 'tuning_ssn':
+        if operation.kind == 'switchover':
+            if operation.phase == 'tuning_ssn':
                 self.db.ensure_pooler_started()
             self._switchover.tick(state, db_state, hostname)
             return
-        if operation['type'] == 'durability_transition':
+        if operation.kind == 'durability_transition':
             self._durability.progress(state)
             return
         current = state.possible_write_configurations[0]
@@ -540,7 +540,7 @@ class Pgconsul:
         desired = state.desired_primary
         if not desired or desired == helpers.get_hostname():
             return
-        if state.operation['type'] == 'failover' and state.operation['phase'] == 'voting':
+        if state.operation.kind == 'failover' and state.operation.phase == 'voting':
             return
         if db_state.primary_fqdn != desired:
             self.db.pgpooler('stop')
@@ -694,8 +694,8 @@ class Pgconsul:
         )
         current_primary = zk_state.desired_primary
         cluster_state = self.zk.get_cluster_state()
-        if cluster_state is not None and cluster_state.operation['type'] == 'switchover' and cluster_state.operation['phase'] == 'promoting':
-            if db_state.primary_fqdn == cluster_state.operation['source']:
+        if cluster_state is not None and cluster_state.operation.kind == 'switchover' and cluster_state.operation.phase == 'promoting':
+            if db_state.primary_fqdn == cluster_state.operation.source:
                 return self._return_to_cluster(cluster_state.desired_primary, 'replica', is_dead=False, preserve_ssn=True)
         if streaming_from_primary and not streaming:
             self._acquire_replication_source_slot_lock(current_primary)
@@ -756,7 +756,7 @@ class Pgconsul:
                     )
         self.start_pooler()
         if self.config.primary_switch_disable_archive_restore:
-            if cluster_state is None or cluster_state.operation['type'] != 'switchover':
+            if cluster_state is None or cluster_state.operation.kind != 'switchover':
                 self.db.ensure_restoring_wal()
         self._reset_simple_primary_switch_try()
         self._slot_manager.handle_slots()

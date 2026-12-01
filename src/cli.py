@@ -190,7 +190,7 @@ def switchover(opts, conf):
                 sys.exit(2)
             if status == 'done':
                 current = zk.get_cluster_state()
-                if current is not None and current.operation['type'] == 'idle':
+                if current is not None and current.operation.kind == 'idle':
                     replics = zk.get_replics_info() or []
                     if opts.replicas is None or sum(row.state == 'streaming' for row in replics) >= opts.replicas:
                         return
@@ -207,16 +207,16 @@ def failover(opts, conf):
         return
     with create_zk(config=conf, lock_contender_name=f'{helpers.get_hostname()}_{getpid()}') as zk:
         state = zk.get_cluster_state()
-        if state is None or state.operation['type'] != 'failover' or state.operation['phase'] != 'voting':
+        if state is None or state.operation.kind != 'failover' or state.operation.phase != 'voting':
             logging.error('Only an unfinished voting phase can be reset')
             sys.exit(1)
-        if time.time() < state.operation['deadline']:
+        if time.time() < state.operation.deadline:
             logging.error('Voting deadline has not expired')
             sys.exit(1)
         if not zk.try_acquire_lock(zk.FAILOVER_MANAGER_LOCK_PATH):
             logging.error('Failover manager is active')
             sys.exit(1)
-        if not zk.cas_cluster_state(state, state.evolve(operation=state.operation['source_operation'])):
+        if state.operation.source_operation is None or not zk.cas_cluster_state(state, state.evolve(operation=state.operation.source_operation)):
             logging.error('Failover state changed concurrently')
             sys.exit(1)
 

@@ -2,10 +2,11 @@
 
 import logging
 import time
+from dataclasses import replace
 from typing import Any
 
 from . import helpers
-from .cluster_state import ClusterState, WriteConfiguration
+from .cluster_state import ClusterState, Operation, WriteConfiguration
 from .durability import ssn_for
 from .pg import Postgres
 from .timings import TimingTracker
@@ -26,14 +27,14 @@ class Failover:
 
     def tick(self, state: ClusterState, db_state: DbState, hostname: str) -> None:
         operation = state.operation
-        if operation['type'] == 'failover':
-            if operation['phase'] == 'voting':
+        if operation.kind == 'failover':
+            if operation.phase == 'voting':
                 self._vote(state, db_state, hostname)
-                if hostname in operation['electorate'] and db_state.role == 'replica':
+                if hostname in operation.electorate and db_state.role == 'replica':
                     self._coordinate_voting(state)
-            elif operation['phase'] == 'promoting':
+            elif operation.phase == 'promoting':
                 self._promote(state, db_state, hostname)
-                if hostname in operation['electorate'] and db_state.role in ('replica', 'primary'):
+                if hostname in operation.electorate and db_state.role in ('replica', 'primary'):
                     self._coordinate_promotion(state)
             return
         self.zk.release_if_hold(self.zk.FAILOVER_MANAGER_LOCK_PATH)
@@ -50,9 +51,9 @@ class Failover:
         if any(configuration.primary != primary for configuration in state.possible_write_configurations):
             logging.error('Automatic failover v1 requires one previous primary')
             return
-        if state.operation['type'] not in ('idle', 'durability_transition', 'switchover'):
+        if state.operation.kind not in ('idle', 'durability_transition', 'switchover'):
             return
-        if state.operation['type'] == 'switchover' and state.operation['phase'] != 'tuning_ssn':
+        if state.operation.kind == 'switchover' and state.operation.phase != 'tuning_ssn':
             return
         last_seen = self.zk.get_last_primary_availability_time()
         if last_seen is None or time.time() - last_seen < self.config.primary_unavailability_timeout:
@@ -65,22 +66,21 @@ class Failover:
         if fresh is None or fresh.state_id != state.state_id:
             return
         electorate = sorted(self.electorate(state))
-        operation = {
-            'type': 'failover', 'phase': 'voting', 'previous_primary': primary,
-            'source_operation': state.operation, 'electorate': electorate,
-            'deadline': time.time() + self.config.election_timeout,
-        }
-        cooldown = operation['deadline'] + self.config.min_failover_timeout
+        operation = Operation(
+            'failover', 'voting', previous_primary=primary, source_operation=state.operation,
+            electorate=tuple(electorate), deadline=time.time() + self.config.election_timeout,
+        )
+        cooldown = operation.deadline + self.config.min_failover_timeout
         if self.zk.cas_cluster_state(fresh, fresh.evolve(operation=operation, next_failover_after=cooldown)):
             self.timings.start('downtime', ts=last_seen)
             self.timings.start('failover', ts=last_seen)
             self._fail_switchover_request(operation)
-            if state.operation['type'] == 'switchover':
+            if state.operation.kind == 'switchover':
                 self.timings.stop('switchover', track_as='switchover_failure')
 
-    def _fail_switchover_request(self, operation: dict) -> bool:
-        source = operation.get('source_operation', {})
-        request_id = source.get('request_id')
+    def _fail_switchover_request(self, operation: Operation) -> bool:
+        source = operation.source_operation
+        request_id = source.request_id if source is not None and source.kind == 'switchover' else None
         if request_id is None:
             return True
         request = self.zk.get_switchover_request()
@@ -93,12 +93,12 @@ class Failover:
         return self.zk.set_switchover_request(dict(request[0], status='failed'), request[1])
 
     def _vote(self, state: ClusterState, db_state: DbState, hostname: str) -> None:
-        if hostname not in state.operation['electorate'] or db_state.role != 'replica':
+        if hostname not in state.operation.electorate or db_state.role != 'replica':
             return
         old_vote = self.zk.get_failover_vote(hostname)
         if old_vote and old_vote.get('state_id') == state.state_id and old_vote.get('valid') is True:
             return
-        previous_primary = state.operation['previous_primary']
+        previous_primary = state.operation.previous_primary
         if not self.db.is_host_unreachable(previous_primary, check_primary=False):
             return
         try:
@@ -122,7 +122,7 @@ class Failover:
     def _valid_votes(self, state: ClusterState) -> dict[str, dict]:
         result = {}
         timeline = state.possible_write_configurations[0].timeline
-        for host in state.operation['electorate']:
+        for host in state.operation.electorate:
             vote = self.zk.get_failover_vote(host)
             if vote and vote.get('state_id') == state.state_id and vote.get('valid') is True and vote.get('timeline') == timeline:
                 result[host] = vote
@@ -141,15 +141,15 @@ class Failover:
             winner = max(votes, key=lambda host: (votes[host]['lsn'], host))
             source = fresh.possible_write_configurations[-1]
             target = WriteConfiguration(votes[winner]['next_timeline'], winner, tuple(sorted(votes)))
-            operation = dict(fresh.operation, phase='promoting')
+            operation = replace(fresh.operation, phase='promoting')
             self.zk.cas_cluster_state(fresh, fresh.evolve(
                 desired_primary=winner, operation=operation,
                 possible_write_configurations=(*fresh.possible_write_configurations, target),
             ))
             logging.warning('Selected failover winner %s from timeline %s at LSN %s', winner, source.timeline, votes[winner]['lsn'])
             return
-        if time.time() >= fresh.operation['deadline']:
-            if self.zk.cas_cluster_state(fresh, fresh.evolve(operation=fresh.operation['source_operation'])):
+        if time.time() >= fresh.operation.deadline and fresh.operation.source_operation is not None:
+            if self.zk.cas_cluster_state(fresh, fresh.evolve(operation=fresh.operation.source_operation)):
                 self.timings.stop('failover', track_as='failover_failure')
                 self.zk.release_if_hold(self.zk.FAILOVER_MANAGER_LOCK_PATH)
 
@@ -201,7 +201,7 @@ class Failover:
             return
         if result.get('barrier'):
             if self.zk.cas_cluster_state(fresh, fresh.evolve(
-                operation={'type': 'idle', 'phase': None}, possible_write_configurations=(target,), next_failover_after=0.0,
+                operation=Operation('idle'), possible_write_configurations=(target,), next_failover_after=0.0,
             )):
                 self.zk.write_last_failover_time()
                 self.timings.stop('failover')

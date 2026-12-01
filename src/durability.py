@@ -4,7 +4,7 @@ import logging
 import time
 
 from . import helpers
-from .cluster_state import ClusterState, WriteConfiguration
+from .cluster_state import ClusterState, Operation, WriteConfiguration
 from .pg import Postgres
 from .types import DbState
 from .zk import Zookeeper
@@ -52,19 +52,19 @@ class DurabilityManager:
         return tuple(sorted(members - removed))
 
     def start(self, state: ClusterState, members: tuple[str, ...]) -> bool:
-        if state.operation['type'] != 'idle' or len(state.possible_write_configurations) != 1:
+        if state.operation.kind != 'idle' or len(state.possible_write_configurations) != 1:
             return False
         source = state.possible_write_configurations[0]
         if members == source.members:
             return False
         target = WriteConfiguration(source.timeline, source.primary, members)
         return self.zk.cas_cluster_state(state, state.evolve(
-            operation={'type': 'durability_transition', 'phase': 'in_progress'},
+            operation=Operation('durability_transition', 'in_progress'),
             possible_write_configurations=(source, target),
         ))
 
     def progress(self, state: ClusterState) -> bool:
-        if state.operation != {'type': 'durability_transition', 'phase': 'in_progress'}:
+        if state.operation != Operation('durability_transition', 'in_progress'):
             return False
         target = state.possible_write_configurations[-1]
         expected_ssn = ssn_for(target)
@@ -75,6 +75,6 @@ class DurabilityManager:
         if not self.db.write_durability_barrier(state.state_id):
             return False
         return self.zk.cas_cluster_state(state, state.evolve(
-            operation={'type': 'idle', 'phase': None},
+            operation=Operation('idle'),
             possible_write_configurations=(target,),
         ))
