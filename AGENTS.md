@@ -125,10 +125,10 @@ For every failed job under investigation:
 
 ```bash
 tox -e mypy
+make lint  # YAPF, Flake8, PyLint errors, Bandit
 ```
 
-> **Note:** `yapf`, `flake8`, `pylint`, and `bandit` are currently broken and should not be run.
-> Do not use `make lint`. Only `mypy` is required.
+The Bandit tox task runs in `make lint` and PR CI.
 
 ### Style Rules
 
