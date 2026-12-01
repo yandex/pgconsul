@@ -674,10 +674,8 @@ class Pgconsul:
             self.zk.delete_host_op(hostname)
 
     def start_pooler(self):
-        start_pooler = self.config.start_pooler
-        _, pooler_service_running = self.db.pgpooler('status')
-        if not pooler_service_running and start_pooler:
-            self.db.pgpooler('start')
+        if self.config.start_pooler:
+            self.db.ensure_pooler_started()
 
     def get_replics_info(self, zk_state: ZkState) -> ReplicaInfos | None:
         stream_from = self.config.stream_from
