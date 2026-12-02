@@ -231,10 +231,7 @@ def reset_all(opts, conf):
         if all_nodes is None:
             logging.error("Could not get nodes to reset")
             all_nodes = []
-        nodes_to_delete = [
-            x for x in all_nodes
-            if x not in (zk.MEMBERS_PATH, zk.MAINTENANCE_PATH, zk.CLUSTER_STATE_PATH, zk.SWITCHOVER_REQUEST_PATH)
-        ]
+        nodes_to_delete = [x for x in all_nodes if x not in (zk.MEMBERS_PATH, zk.MAINTENANCE_PATH)]
         if not opts.force:
             prompt = f'Nodes to delete: {", ".join(nodes_to_delete + [zk.MAINTENANCE_PATH])}\n' \
                      f'This is a potentially dangerous action. Proceed [y/n]?\n'
