@@ -68,7 +68,7 @@ def test_cli_switchover_is_noninteractive_with_dataclass_plan(cluster, monkeypat
     confirm = MagicMock(side_effect=AssertionError('switchover must not prompt'))
     monkeypatch.setattr(helpers, 'confirm', confirm)
     opts = SimpleNamespace(primary='leader', timeline=7, destination='replica', timeout=1,
-                           reset=False, yes=deprecated_yes, replicas=None, block=False)
+                           yes=deprecated_yes, replicas=None, block=False)
     with caplog.at_level('INFO'):
         cli.switchover(opts, cluster.config)
     confirm.assert_not_called()

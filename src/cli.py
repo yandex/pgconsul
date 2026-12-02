@@ -12,7 +12,6 @@ import socket
 import sys
 import logging
 import time
-from os import getpid
 
 from . import read_config, init_logging
 from .zk import create_zk, Zookeeper, ZookeeperException
@@ -155,6 +154,9 @@ def switchover(opts, conf):
     """
     Perform planned switchover.
     """
+    if getattr(opts, 'switchover_action', None) == 'stop':
+        print('switchover stop: not implemented')
+        sys.exit(1)
     if opts.yes:
         logging.warning('The -y/--yes option is deprecated and will be removed soon')
     with create_zk(config=conf) as zk:
@@ -162,13 +164,6 @@ def switchover(opts, conf):
         if state is None:
             logging.error('Cluster state is not initialized')
             sys.exit(1)
-        if opts.reset:
-            request = zk.get_switchover_request()
-            if request is None or request[0].get('status') != 'requested':
-                logging.error('Only a request that has not started can be cancelled')
-                sys.exit(1)
-            zk.set_switchover_request(dict(request[0], status='failed'), request[1])
-            return
         if opts.timeline is not None and int(opts.timeline) != state.possible_write_configurations[-1].timeline:
             logging.error('Requested timeline does not match cluster state')
             sys.exit(1)
@@ -186,10 +181,13 @@ def switchover(opts, conf):
                 logging.error('Switchover request was replaced')
                 sys.exit(2)
             status = request[0].get('status')
-            if status == 'failed':
-                sys.exit(2)
-            if status == 'done':
+            if status in ('failed', 'done'):
                 current = zk.get_cluster_state()
+                if status == 'failed' and (
+                    current is None or current.operation.kind != 'switchover' or current.operation.request_id != request_id
+                ):
+                    sys.exit(2)
+            if status == 'done':
                 if current is not None and current.operation.kind == 'idle':
                     replics = zk.get_replics_info() or []
                     if opts.replicas is None or sum(row.state == 'streaming' for row in replics) >= opts.replicas:
@@ -197,28 +195,6 @@ def switchover(opts, conf):
             time.sleep(1)
         logging.error('Timed out waiting for switchover request %s', request_id)
         sys.exit(2)
-
-
-def failover(opts, conf):
-    """
-    Operations during failover.
-    """
-    if not opts.reset:
-        return
-    with create_zk(config=conf, lock_contender_name=f'{helpers.get_hostname()}_{getpid()}') as zk:
-        state = zk.get_cluster_state()
-        if state is None or state.operation.kind != 'failover' or state.operation.phase != 'voting':
-            logging.error('Only an unfinished voting phase can be reset')
-            sys.exit(1)
-        if time.time() < state.operation.deadline:
-            logging.error('Voting deadline has not expired')
-            sys.exit(1)
-        if not zk.try_acquire_lock(zk.FAILOVER_MANAGER_LOCK_PATH):
-            logging.error('Failover manager is active')
-            sys.exit(1)
-        if state.operation.source_operation is None or not zk.cas_cluster_state(state, state.evolve(operation=state.operation.source_operation)):
-            logging.error('Failover state changed concurrently')
-            sys.exit(1)
 
 
 def reset_all(opts, conf):
@@ -424,6 +400,7 @@ def parse_args():
         This behaviour can be overridden with options below.
         """,
     )
+    switch_arg.add_argument('switchover_action', nargs='?', choices=('stop',), help='stop switchover (not implemented)')
     switch_arg.add_argument('-d', '--destination', help='sets host where to switch', default=None, metavar='<fqdn>')
     switch_arg.add_argument(
         '-b', '--block', help='block until switchover completes or fails', default=False, action='store_true'
@@ -440,13 +417,6 @@ def parse_args():
         '-y', '--yes', help='deprecated; confirmation is assumed', default=False, action='store_true'
     )
     switch_arg.add_argument(
-        '-r',
-        '--reset',
-        help='reset switchover state in ZK (potentially disruptive)',
-        default=False,
-        action='store_true',
-    )
-    switch_arg.add_argument(
         '--replicas',
         help='if in blocking mode, wait until this number of replicas become online',
         type=int,
@@ -456,22 +426,6 @@ def parse_args():
     switch_arg.add_argument('--primary', help='override current primary hostname', default=None, metavar='<fqdn>')
     switch_arg.add_argument('--timeline', help='expected current primary timeline', type=int, default=None, metavar='<timeline>')
     switch_arg.set_defaults(action=switchover)
-
-    fail_arg = subarg.add_parser(
-        'failover',
-        help='operations on failover state',
-        description="""
-           Change state of current failover.
-           """,
-    )
-    fail_arg.add_argument(
-        '-r',
-        '--reset',
-        help='reset failover state in ZK (potentially disruptive)',
-        default=False,
-        action='store_true',
-    )
-    fail_arg.set_defaults(action=failover)
 
     reset_all_arg = subarg.add_parser('reset-all', help='reset all nodes except members')
     reset_all_arg.add_argument(
