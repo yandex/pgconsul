@@ -249,6 +249,42 @@ Feature: Destroy synchronous replica in various scenarios
         Then container "postgresql2" is streaming from container "postgresql1"
         And container "postgresql3" is streaming from container "postgresql1"
 
+    Scenario: Restart a frozen pooler on both HA and non-HA replicas
+        Given a "pgconsul" container common config
+        """
+            pgbouncer.ini:
+                pgbouncer:
+                    # Let pgconsul's TCP probes fill the listen queue quickly after SIGSTOP.
+                    listen_backlog: 1
+        """
+        And a following cluster with "zookeeper" with replication slots
+        """
+            postgresql1:
+                role: primary
+            postgresql2:
+                role: replica
+            postgresql3:
+                role: replica
+                config:
+                    pgconsul.conf:
+                        global:
+                            stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
+        """
+        When we kill "pgbouncer" in container "postgresql2" with signal "STOP"
+        And we kill "pgbouncer" in container "postgresql3" with signal "STOP"
+        Then container "postgresql2" pgconsul log contains messages in order within "60" seconds
+        """
+        Service alive, but pooler not accepting connections
+        Pooler restarted successfully
+        """
+        And container "postgresql3" pgconsul log contains messages in order within "60" seconds
+        """
+        Service alive, but pooler not accepting connections
+        Pooler restarted successfully
+        """
+        And pgbouncer is running in container "postgresql2"
+        And pgbouncer is running in container "postgresql3"
+
     @detached_replica
     Scenario Outline: Disconnecting replica pgbouncer behaviour
         Given a "pgconsul" container common config
