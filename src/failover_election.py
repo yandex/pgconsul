@@ -7,7 +7,7 @@ from . import helpers
 from .replication_manager import ReplicationManager
 
 from .types import ElectionVote, ReplicaInfos
-from .zk import Zookeeper
+from .zk import Zookeeper, ZookeeperException
 
 STATUS_CLEANUP = 'cleanup'
 STATUS_FAILED = 'failed'
@@ -183,7 +183,20 @@ class FailoverElection(object):
         self._cleanup_votes()
         self._write_election_status(STATUS_REGISTRATION)
         self._vote_in_election()
-        time.sleep(self._timeout / 2.0)
+        ha_host_count = len(self._zk.get_ha_hosts() or [])
+        registration_deadline = time.monotonic() + self._timeout / 2.0
+        # Usually the former primary is an HA host but does not vote, so wait for ha_host_count - 1 votes.
+        # If the former primary has stream_from, it is not HA, so votes can exceed ha_host_count - 1.
+        while time.monotonic() < registration_deadline:
+            try:
+                votes = self._collect_votes()
+                if len(votes) >= ha_host_count - 1:
+                    break
+            except ZookeeperException:
+                logging.warning('Could not collect election votes during registration; retrying', exc_info=True)
+            remaining = registration_deadline - time.monotonic()
+            if remaining > 0:
+                time.sleep(min(0.5, remaining))
         self._write_election_status(STATUS_SELECTION)
         votes = self._collect_votes()
         if not self._is_election_valid(votes):
