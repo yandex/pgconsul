@@ -75,6 +75,27 @@ def _make_postgres(conn=None, mock_cmd=None) -> Postgres:
     return pg
 
 
+def test_rewind_restores_archive_access_before_running_pg_rewind(tmp_path):
+    auto_conf = tmp_path / 'postgresql.auto.conf'
+    auto_conf.write_text("restore_command = '/bin/false'\nprimary_conninfo = ''\nwork_mem = '4MB'\n")
+    cmd = MagicMock()
+    pg = _make_postgres(mock_cmd=cmd)
+    pg.pgdata = str(tmp_path)
+
+    def rewind(pgdata, primary_host):
+        assert pgdata == str(tmp_path)
+        assert primary_host == 'new-primary'
+        config = auto_conf.read_text()
+        assert 'restore_command' not in config
+        assert 'primary_conninfo' not in config
+        assert "work_mem = '4MB'" in config
+        return 0
+
+    cmd.rewind.side_effect = rewind
+    assert pg.do_rewind('new-primary') == 0
+    cmd.rewind.assert_called_once()
+
+
 # ---------------------------------------------------------------------------
 # Tests: exception hierarchy
 # ---------------------------------------------------------------------------
