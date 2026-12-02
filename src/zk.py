@@ -650,6 +650,13 @@ class Zookeeper(object):
     def get_maintenance_status(self) -> str | None:
         return self.get(self.MAINTENANCE_PATH)
 
+    def try_enable_maintenance(self) -> bool:
+        """Enable maintenance only if there is no existing maintenance node."""
+        try:
+            return self._zk_client.create(self.MAINTENANCE_PATH, 'enable')
+        except ZkClientError as exc:
+            raise ZookeeperException(exc) from exc
+
     def write_maintenance_status(self, status: str) -> bool:
         """Write maintenance status ('enable'/'disable') to the main maintenance path."""
         return self.write(self.MAINTENANCE_PATH, status, need_lock=False)

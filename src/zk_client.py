@@ -356,6 +356,18 @@ class ZkClient(object):
             return None
         return min(child.split('__')[-1] for child in children)
 
+    def create(self, path: str, data: str) -> bool:
+        """Create a persistent node. Return False if it already exists."""
+        try:
+            self._client.create(self._resolve_path(path), value=data.encode())
+            return True
+        except NodeExistsError:
+            return False
+        except SessionExpiredError as e:
+            raise ZkSessionExpiredError(e)
+        except (KazooException, KazooTimeoutError) as e:
+            raise ZkClientError(e)
+
     def write(self, path, data, makepath=True):
         """Set-or-create write via kazoo_write_zk_value.
         Returns True. Raises ZkSessionExpiredError, ZkClientError on failure.
