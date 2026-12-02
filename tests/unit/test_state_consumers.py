@@ -17,7 +17,7 @@ def test_status_file_keeps_nested_records_and_ssn_pairs(tmp_path):
         'connection_timed_out': True, 'prev_state': {},
     }
     zk_state = {
-        'alive': True, 'timeline': 7, 'lock_holder': None,
+        'alive': True, 'desired_primary': None, 'cluster_state_id': None, 'timeline': 7,
         'last_failover_time': None, 'last_switchover_time': None,
         'failover_state': None, 'failover_must_be_reset': False,
         'current_promoting_host': None, 'switchover/candidate': None, 'lock_version': None,
@@ -28,7 +28,7 @@ def test_status_file_keeps_nested_records_and_ssn_pairs(tmp_path):
         'synchronous_standby_names': {'host1': ['ANY 1 (host2)', '123.0']},
     }
     state = ZkState(
-        alive=True, timeline=7, lock_holder=None, maintenance=MaintenanceState(),
+        alive=True, timeline=7, maintenance=MaintenanceState(),
         switchover=SwitchoverPrimaryInfo(), switchover_state=None,
         switchover_side_replicas=[], last_leader='old', single_node=False, replics_info=None,
         synchronous_standby_names={'host1': SsnInfo(value='ANY 1 (host2)', last_update='123.0')},

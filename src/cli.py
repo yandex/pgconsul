@@ -278,8 +278,7 @@ def _show_info(opts, conf):
     with create_zk(config=conf) as zk:
         state = zk.get_state()
         zk_state = state.to_dict()
-        zk_state['primary'] = state.desired_primary if state.cluster_state_id is not None else state.lock_holder
-        zk_state.pop('lock_holder')
+        zk_state['primary'] = state.desired_primary
         maintenance_path = zk.MAINTENANCE_PATH
         last_failover_path = zk.LAST_FAILOVER_TIME_PATH
     if state.maintenance.status is None:

@@ -100,9 +100,10 @@ def test_state_serialization_preserves_wire_format(state, payload):
 ])
 def test_zk_state_has_fixed_wire_schema(state, overrides):
     expected = {
-        'alive': False, 'replics_info': None, 'last_failover_time': None,
+        'alive': False, 'desired_primary': None, 'cluster_state_id': None,
+        'replics_info': None, 'last_failover_time': None,
         'last_switchover_time': None, 'failover_state': None, 'failover_must_be_reset': False,
-        'current_promoting_host': None, 'lock_holder': None, 'lock_version': None,
+        'current_promoting_host': None, 'lock_version': None,
         'single_node': False, 'timeline': None, 'switchover': None,
         'switchover/candidate': None, 'switchover/side_replicas': None, 'switchover/state': None,
         'maintenance': {'status': None, 'ts': None}, 'last_leader': None, 'synchronous_standby_names': {},

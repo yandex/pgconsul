@@ -90,7 +90,7 @@ class TestFormatDbStateForLog(unittest.TestCase):
 
 class TestFormatZkStateForLog(unittest.TestCase):
     def test_default_state(self):
-        self.assertEqual(format_zk_state_for_log(ZkState()), 'ZK State:\n  Timeline: None\n  Leader lock: NONE')
+        self.assertEqual(format_zk_state_for_log(ZkState()), 'ZK State:\n  Timeline: None\n  Desired primary: NONE')
 
     def test_none(self):
         result = format_zk_state_for_log(None)
@@ -100,30 +100,30 @@ class TestFormatZkStateForLog(unittest.TestCase):
         """Test basic state returned by Zookeeper.get_state()"""
         zk_state = ZkState(
             timeline=3,
-            lock_holder='primary.example.com',
+            desired_primary='primary.example.com',
         )
         result = format_zk_state_for_log(zk_state)
         self.assertIn('ZK State:', result)
         self.assertIn('Timeline: 3', result)
-        self.assertIn('Leader lock: primary.example.com', result)
+        self.assertIn('Desired primary: primary.example.com', result)
         # These fields don't exist in get_state()
         self.assertNotIn('Quorum locks', result)
         self.assertNotIn('Alive locks', result)
 
     def test_no_leader(self):
-        """Test with no leader (lock_holder is None)"""
+        """Test with no desired primary"""
         zk_state = ZkState(
             timeline=1,
-            lock_holder=None,
+            desired_primary=None,
         )
         result = format_zk_state_for_log(zk_state)
-        self.assertIn('Leader lock: NONE', result)
+        self.assertIn('Desired primary: NONE', result)
 
     def test_switchover_state(self):
         """Test switchover state fields"""
         zk_state = ZkState(
             timeline=2,
-            lock_holder='primary.example.com',
+            desired_primary='primary.example.com',
             switchover_state='initiated',
             switchover_candidate='replica1.example.com',
             switchover_side_replicas=['replica2.example.com', 'replica3.example.com'],
@@ -143,7 +143,7 @@ class TestFormatZkStateForLog(unittest.TestCase):
         """Test failover state with real keys"""
         zk_state = ZkState(
             timeline=4,
-            lock_holder=None,
+            desired_primary=None,
             failover_state='promoting',
             current_promoting_host='replica1.example.com',
         )
@@ -155,7 +155,7 @@ class TestFormatZkStateForLog(unittest.TestCase):
         """Test maintenance status and timestamp"""
         zk_state = ZkState(
             timeline=1,
-            lock_holder='primary.example.com',
+            desired_primary='primary.example.com',
             maintenance=MaintenanceState(
                 status='primary.example.com',
                 ts=1234567890.0,
@@ -169,7 +169,7 @@ class TestFormatZkStateForLog(unittest.TestCase):
         """Test maintenance with None status (should not be displayed)"""
         zk_state = ZkState(
             timeline=1,
-            lock_holder='primary.example.com',
+            desired_primary='primary.example.com',
             maintenance=MaintenanceState(
                 status=None,
                 ts=1234567890.0,
@@ -182,7 +182,7 @@ class TestFormatZkStateForLog(unittest.TestCase):
         """Test minimal state without switchover/failover"""
         zk_state = ZkState(
             timeline=1,
-            lock_holder='primary.example.com',
+            desired_primary='primary.example.com',
         )
         result = format_zk_state_for_log(zk_state)
         self.assertNotIn('Switchover', result)
@@ -192,7 +192,7 @@ class TestFormatZkStateForLog(unittest.TestCase):
         """Test last failover time"""
         zk_state = ZkState(
             timeline=5,
-            lock_holder='primary.example.com',
+            desired_primary='primary.example.com',
             last_failover_time=1234567890.0,
         )
         result = format_zk_state_for_log(zk_state)
@@ -202,7 +202,7 @@ class TestFormatZkStateForLog(unittest.TestCase):
         """Test last switchover time"""
         zk_state = ZkState(
             timeline=5,
-            lock_holder='primary.example.com',
+            desired_primary='primary.example.com',
             last_switchover_time=1234567890.0,
         )
         result = format_zk_state_for_log(zk_state)
@@ -212,7 +212,7 @@ class TestFormatZkStateForLog(unittest.TestCase):
         """Test single node mode"""
         zk_state = ZkState(
             timeline=1,
-            lock_holder='primary.example.com',
+            desired_primary='primary.example.com',
             single_node=True,
         )
         result = format_zk_state_for_log(zk_state)
@@ -222,7 +222,7 @@ class TestFormatZkStateForLog(unittest.TestCase):
         """Test last leader (real key is 'last_leader', not 'last_primary')"""
         zk_state = ZkState(
             timeline=3,
-            lock_holder='new-primary.example.com',
+            desired_primary='new-primary.example.com',
             last_leader='old-primary.example.com',
         )
         result = format_zk_state_for_log(zk_state)
@@ -232,7 +232,7 @@ class TestFormatZkStateForLog(unittest.TestCase):
         """Test synchronous standby values and update times"""
         zk_state = ZkState(
             timeline=5,
-            lock_holder='primary.example.com',
+            desired_primary='primary.example.com',
             synchronous_standby_names={
                 'replica1.example.com': SsnInfo(value='replica1.example.com', last_update='1234567890.0'),
                 'replica2.example.com': SsnInfo(value='replica2.example.com', last_update='1234567891.0'),
@@ -248,7 +248,7 @@ class TestFormatZkStateForLog(unittest.TestCase):
         """Test comprehensive state with all fields"""
         zk_state = ZkState(
             timeline=5,
-            lock_holder='primary.example.com',
+            desired_primary='primary.example.com',
             maintenance=MaintenanceState(
                 status=None,
                 ts=None,
@@ -270,7 +270,7 @@ class TestFormatZkStateForLog(unittest.TestCase):
         result = format_zk_state_for_log(zk_state)
         self.assertIn('ZK State:', result)
         self.assertIn('Timeline: 5', result)
-        self.assertIn('Leader lock: primary.example.com', result)
+        self.assertIn('Desired primary: primary.example.com', result)
         self.assertIn('Last failover time: 1234567890.0', result)
         self.assertIn('Last switchover time: 1234567891.0', result)
         # single_node: False is not displayed (only shown when True)

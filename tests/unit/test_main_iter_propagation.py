@@ -92,7 +92,6 @@ class TestNonHaReplicaIterPropagation:
 
             zk_state = ZkState(
                 alive=True,
-                lock_holder='host1',
                 replics_info=[],
                 switchover=None,  # required by _check_replica_switchover
             )

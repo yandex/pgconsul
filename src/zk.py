@@ -373,7 +373,6 @@ class Zookeeper(object):
             failover_must_be_reset=self.exists_path(self.FAILOVER_MUST_BE_RESET),
             current_promoting_host=self.get(self.CURRENT_PROMOTING_HOST),
             lock_version=self._zk_client.lock_version(self._lockpath),
-            lock_holder=self.get_current_lock_holder(),
             single_node=self.is_single_node(),
             timeline=self.get(self.TIMELINE_INFO_PATH, preproc=int),
             switchover=self.get_switchover_primary_info(),

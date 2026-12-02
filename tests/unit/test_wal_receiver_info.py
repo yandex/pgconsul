@@ -117,7 +117,7 @@ def test_cascade_distinguishes_receiver_presence_from_source_streaming(state_con
     # The external DB remains in recovery after its upstream is reconfigured.
     state_consul.db.get_role.return_value = 'replica'
     state_consul.non_ha_replica_iter(
-        DbState.from_dict({'wal_receiver': local_payload}), ZkState(alive=True, lock_holder='primary', replics_info=[]),
+        DbState.from_dict({'wal_receiver': local_payload}), ZkState(alive=True, replics_info=[]),
     )
     switches_upstream = not local_payload and source_payload == {'status': 'streaming'}
     assert cluster.holders.get('replication_sources/upstream', []) == (['me'] if local_payload or switches_upstream else [])
