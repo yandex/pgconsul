@@ -1,4 +1,6 @@
 Feature: Switchover availability
+  Count one-second intervals with a confirmed write so brief commit delays
+  do not count as a loss of cluster availability.
 
   @docker @replay
   Scenario: Switchover availability
