@@ -818,11 +818,18 @@ class Postgres(object):
         pooler_port_available, pooler_service_running = self.pgpooler('status')
         if pooler_service_running and not pooler_port_available:
             logging.warning('Service alive, but pooler not accepting connections, restarting.')
-            self.pgpooler('stop')
-            self.pgpooler('start')
+            stopped = self.pgpooler('stop')
+            started = self.pgpooler('start')
+            if stopped and started:
+                logging.info('Pooler restarted successfully')
+            else:
+                logging.error('Pooler restart failed (stop=%s, start=%s)', stopped, started)
         elif not pooler_service_running:
-            logging.debug('Here we should open for load.')
-            self.pgpooler('start')
+            logging.info('Pooler not running, starting it')
+            if self.pgpooler('start'):
+                logging.info('Pooler started successfully')
+            else:
+                logging.error('Pooler start failed')
 
     def ensure_archive_mode(self):
         archive_mode = self._get_param_value('archive_mode')
