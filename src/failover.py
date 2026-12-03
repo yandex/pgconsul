@@ -214,6 +214,7 @@ class Failover:
             if self.db.get_fresh_ssn() != expected_ssn:
                 self.db.change_replication_type(expected_ssn)
                 return
+            # TODO: Verify that all WAL senders have applied the target SSN before promotion.
             self.db.promote()
             return
         if db_state.role != 'primary':
@@ -225,9 +226,6 @@ class Failover:
             return
         if actual_timeline != target.timeline:
             self.zk.write_failover_participant({'state_id': state.state_id, 'promoted': True, 'timeline': actual_timeline})
-            return
-        if self.db.get_fresh_ssn() != expected_ssn:
-            self.db.change_replication_type(expected_ssn)
             return
         if self.db.write_durability_barrier(state.state_id):
             self.zk.write_failover_participant({'state_id': state.state_id, 'promoted': True, 'timeline': actual_timeline, 'barrier': True})
