@@ -10,7 +10,16 @@ from configparser import RawConfigParser
 from dataclasses import dataclass
 
 from . import helpers
-from .types import ElectionVote, MaintenanceState, SsnInfo, ReplicaInfo, ReplicaInfos, SwitchoverPrimaryInfo, WalReceiverInfo, ZkState
+from .types import (
+    ElectionVote,
+    MaintenanceState,
+    SsnInfo,
+    ReplicaInfo,
+    ReplicaInfos,
+    SwitchoverPrimaryInfo,
+    WalReceiverInfo,
+    ZkState,
+)
 from .zk_client import (
     LockHandle,
     ZkClient,
@@ -626,7 +635,10 @@ class Zookeeper(object):
 
     def write_host_replics_info(self, replics_info: ReplicaInfos, hostname=None) -> bool:
         return self.noexcept_write(
-            self._get_host_replics_info_path(hostname), [replica.to_dict() for replica in replics_info], preproc=json.dumps, need_lock=False
+            self._get_host_replics_info_path(hostname),
+            [replica.to_dict() for replica in replics_info],
+            preproc=json.dumps,
+            need_lock=False,
         )
 
     def get_host_replics_info(self, hostname) -> ReplicaInfos | None:
@@ -638,7 +650,10 @@ class Zookeeper(object):
 
     def write_host_wal_receiver(self, wal_receiver_info: WalReceiverInfo | None, hostname=None) -> bool:
         return self.noexcept_write(
-            self._get_host_wal_receiver_path(hostname), None if wal_receiver_info is None else wal_receiver_info.to_dict(), preproc=json.dumps, need_lock=False
+            self._get_host_wal_receiver_path(hostname),
+            None if wal_receiver_info is None else wal_receiver_info.to_dict(),
+            preproc=json.dumps,
+            need_lock=False,
         )
 
     def get_host_wal_receiver(self, hostname) -> WalReceiverInfo | None:
@@ -712,7 +727,11 @@ class Zookeeper(object):
 
     def write_replics_info(self, replics_info: ReplicaInfos) -> bool:
         try:
-            return self.write(self.REPLICS_INFO_PATH, [replica.to_dict() for replica in replics_info], preproc=json.dumps)
+            return self.write(
+                self.REPLICS_INFO_PATH,
+                [replica.to_dict() for replica in replics_info],
+                preproc=json.dumps,
+            )
         except Exception:
             logging.exception('Failed to write replics_info')
             return False
@@ -838,7 +857,9 @@ class Zookeeper(object):
     def is_host_alive(self, hostname, timeout=0.0, catch_except=True):
         alive_path = self.get_host_alive_lock_path(hostname)
         return helpers.await_for(
-            lambda: self.get_current_lock_holder(alive_path, catch_except) is not None, timeout, f'{hostname} is alive'
+            lambda: self.get_current_lock_holder(alive_path, catch_except) is not None,
+            timeout,
+            f'{hostname} is alive',
         )
 
     def _is_host_in_sync_quorum(self, hostname):
@@ -967,9 +988,7 @@ class Zookeeper(object):
 
     def get_stream_source_replics_info(self, stream_from: str) -> ReplicaInfos | None:
         """Return replics_info for a non-HA replica's stream source host."""
-        path = '{member_path}/{hostname}/replics_info'.format(
-            member_path=self.MEMBERS_PATH, hostname=stream_from
-        )
+        path = '{member_path}/{hostname}/replics_info'.format(member_path=self.MEMBERS_PATH, hostname=stream_from)
         data = self.noexcept_get(path, preproc=json.loads)
         return None if data is None else [ReplicaInfo.from_dict(replica) for replica in data]
 

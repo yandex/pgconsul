@@ -55,7 +55,7 @@ class SsnManager:
         will retry automatically. This avoids blocking the main pgconsul loop.
         """
         logging.info(f'ACTION. {start_msg}')
-        
+
         if self._db.change_replication_type(standby_names):
             logging.info(success_msg)
             if not self._zk.write_ssn_on_changes(standby_names):

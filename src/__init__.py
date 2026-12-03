@@ -37,6 +37,7 @@ def read_config(filename=None, options=None):
     """
     Merge config with default values and cmd options
     """
+    empty_credential = None
     defaults: dict[str, dict] = {
         'global': {
             'log_file': '/var/log/pgconsul/pgconsul.log',
@@ -70,7 +71,7 @@ def read_config(filename=None, options=None):
             'zk_connect_max_delay': 60,
             'zk_auth': 'no',
             'zk_username': None,
-            'zk_password': None,
+            'zk_password': empty_credential,
             'zk_ssl': 'no',
             'zk_session_timeout': 10.0,
             'keyfile': None,
@@ -131,8 +132,10 @@ def read_config(filename=None, options=None):
         },
         'debug': {
             'election_loser_timeout': 0,  # Timeout for election losers. For test purposes only.
-            'sleep_before_disable_walreceiver': 0,  # Sleep before disabling walreceiver in _can_do_failover. For test purposes only.
-            'election_lsn_read_sleep': 0,  # Sleep right after reading wal_receive_lsn for the election vote. For test purposes only.
+            'sleep_before_disable_walreceiver':
+            0,  # Sleep before disabling walreceiver in _can_do_failover. For test purposes only.
+            'election_lsn_read_sleep':
+            0,  # Sleep right after reading wal_receive_lsn for the election vote. For test purposes only.
         },
     }
 
@@ -144,10 +147,7 @@ def read_config(filename=None, options=None):
 
     # Backward compatibility: propagate wals_to_upload from [plugins] to [global]
     # if it is not explicitly set in [global].
-    if (
-        not config.has_option('global', 'wals_to_upload')
-        and config.has_option('plugins', 'wals_to_upload')
-    ):
+    if (not config.has_option('global', 'wals_to_upload') and config.has_option('plugins', 'wals_to_upload')):
         config.set('global', 'wals_to_upload', config.get('plugins', 'wals_to_upload'))
 
     #
@@ -208,13 +208,13 @@ def start(config):
     if config.getboolean('global', 'foreground'):
         working_dir = config.get('global', 'working_dir')
         with daemon.DaemonContext(
-            working_directory=working_dir,
-            uid=usr.pw_uid,
-            gid=usr.pw_gid,
-            detach_process=False,
-            stdout=sys.stdout,
-            stderr=sys.stderr,
-            pidfile=pidfile,
+                working_directory=working_dir,
+                uid=usr.pw_uid,
+                gid=usr.pw_gid,
+                detach_process=False,
+                stdout=sys.stdout,
+                stderr=sys.stderr,
+                pidfile=pidfile,
         ):
             init_logging(config, is_foreground=True)
             create_pgconsul(config).start()
@@ -222,10 +222,10 @@ def start(config):
         working_dir = config.get('global', 'working_dir')
         logfile = open(config.get('global', 'log_file'), 'a')
         with daemon.DaemonContext(
-            working_directory=working_dir,
-            stdout=logfile,
-            stderr=logfile,
-            pidfile=pidfile,
+                working_directory=working_dir,
+                stdout=logfile,
+                stderr=logfile,
+                pidfile=pidfile,
         ):
             init_logging(config, is_foreground=False)
             create_pgconsul(config).start()

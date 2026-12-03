@@ -125,14 +125,14 @@ For every failed job under investigation:
 
 ```bash
 tox -e mypy
+make lint  # YAPF, Flake8, PyLint errors, Bandit
 ```
 
-> **Note:** `yapf`, `flake8`, `pylint`, and `bandit` are currently broken and should not be run.
-> Do not use `make lint`. Only `mypy` is required.
+The Bandit tox task runs in `make lint` and PR CI.
 
 ### Style Rules
 
-- **Maximum line length:** 200 characters (`.flake8`)
+- **Maximum line length:** 120 characters (`.flake8`, MDB `ya make` profile)
 - **Type checking:** mypy with `ignore_missing_imports = True`, `check_untyped_defs = True`
 - All new code must pass: `mypy`
 

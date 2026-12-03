@@ -27,7 +27,10 @@ from .types import DbState, ReplicaInfo, ReplicaInfos, ReplicationState, WalRece
 from configparser import RawConfigParser
 
 DEC2INT_TYPE = psycopg2.extensions.new_type(
-    psycopg2.extensions.DECIMAL.values, 'DEC2INT', lambda value, curs: int(value) if value is not None else None
+    psycopg2.extensions.DECIMAL.values,
+    'DEC2INT',
+    lambda value,
+    curs: int(value) if value is not None else None,
 )
 
 TRANSIENT_ERRORS = {
@@ -235,7 +238,7 @@ class Postgres(object):
             "SELECT slot_name FROM pg_replication_slots "
             "WHERE NOT active "
             "AND invalidation_reason = 'wal_removed' "
-            "AND slot_type = 'physical'"
+            "AND slot_type = 'physical'",
         )
         return [r['slot_name'] for r in rows]
 
@@ -252,14 +255,11 @@ class Postgres(object):
     @staticmethod
     def _strip_connect_timeout(conn_string: str) -> str:
         """Remove a configured timeout so reconnect() can apply its backoff."""
-        return ' '.join(
-            part for part in conn_string.split()
-            if part.partition('=')[0].lower() != 'connect_timeout'
-        )
+        return ' '.join(part for part in conn_string.split() if part.partition('=')[0].lower() != 'connect_timeout')
 
     def _get_current_connect_timeout(self) -> int:
         return min(
-            self.LOCAL_CONNECT_TIMEOUT_INITIAL * (2 ** self._conn_timeout_count),
+            self.LOCAL_CONNECT_TIMEOUT_INITIAL * (2**self._conn_timeout_count),
             self.LOCAL_CONNECT_TIMEOUT_MAX,
         )
 
@@ -280,14 +280,14 @@ class Postgres(object):
                     os.cpu_count() or 'unknown',
                 )
         except Exception:
-            pass
+            logging.debug('Could not read load average', exc_info=True)
 
         for pressure_file in ('/proc/pressure/cpu', '/proc/pressure/io'):
             try:
                 with open(pressure_file, 'r') as fobj:
                     logging.warning('%s %s=%s', prefix, pressure_file, fobj.read().strip())
             except Exception:
-                pass
+                logging.debug('Could not read pressure metrics from %s', pressure_file, exc_info=True)
 
         logging.warning(
             '%s conn_timeout_count=%d current_timeout=%d',
@@ -341,7 +341,7 @@ class Postgres(object):
                 logging.error(
                     'Could not get data from PostgreSQL. Seems, '
                     'that it is dead. Getting last role from cached '
-                    'file. And trying to reconnect.'
+                    'file. And trying to reconnect.',
                 )
                 prev_state = self.get_prev_state()
                 if prev_state:
@@ -499,7 +499,8 @@ class Postgres(object):
             'replay_lsn': 'replay_lsn',
         }
         replay_lag = 'COALESCE(1000*EXTRACT(epoch from replay_lag), 0)::bigint AS replay_lag_msec,'
-        query = """SELECT pid, application_name,
+        # Only fixed SQL fragments are interpolated into this template.
+        query_template = """SELECT pid, application_name,
                     client_hostname, client_addr, state,
                 sent_lsn::text AS sent_lsn,
                 write_lsn::text AS write_lsn,
@@ -519,7 +520,8 @@ class Postgres(object):
                 sync_state FROM pg_stat_replication
                 WHERE application_name != 'pg_basebackup'
                 AND application_name != '{app_name}'
-                AND state = 'streaming'""".format(
+                AND state = 'streaming'"""
+        query = query_template.format(
             current_lsn=wal_func['current_lsn'],
             diff_lsn=wal_func['diff_lsn'],
             app_name=wal_func['app_name'],
@@ -793,7 +795,9 @@ class Postgres(object):
                         logging.debug(f"Skipping non-WAL file (invalid format): {wal} - {e}")
                         continue
 
-            logging.info(f"Found {len(wals_to_upload_list)} WAL files to upload (skipped {len(skipped_non_wal)} non-WAL files)")
+            logging.info(
+                f"Found {len(wals_to_upload_list)} WAL files to upload (skipped {len(skipped_non_wal)} non-WAL files)",
+            )
 
             wals_to_upload_list = wals_to_upload_list[-wals_to_upload:]
             logging.info(f"Selected last {len(wals_to_upload_list)} WAL files for upload")
@@ -822,7 +826,10 @@ class Postgres(object):
         elif action == 'status':
             if self.config.standalone_pooler:
                 try:
-                    sock = socket.create_connection((self.config.pooler_addr, self.config.pooler_port), self.config.pooler_conn_timeout)
+                    sock = socket.create_connection(
+                        (self.config.pooler_addr, self.config.pooler_port),
+                        self.config.pooler_conn_timeout,
+                    )
                     sock.close()
                     return True, True
                 except socket.error:
@@ -853,30 +860,33 @@ class Postgres(object):
             logging.error('Could not reset WAL source settings before rewind. Will retry.')
             return 1
 
+        backup_path = os.path.join(self.config.working_dir, 'pgconsul_replslots_backup')
+        restore_slots_from_backup = False
         if self.config.use_replication_slots:
             #
             # We should move pg_replslot directory somewhere before rewind
             # and move it back after it since pg_rewind doesn't do it.
             #
             try:
-                helpers.backup_dir('%s/pg_replslot' % self.pgdata, '/tmp/pgconsul_replslots_backup')
+                helpers.backup_dir(os.path.join(self.pgdata, 'pg_replslot'), backup_path)
+                restore_slots_from_backup = True
             except Exception:
                 logging.warning('Could not backup replication slots before rewinding. Skipping it.')
 
         logging.info('ACTION. Starting pg_rewind')
         res = self._cmd_manager.rewind(self.pgdata, primary_host)
 
-        if self.config.use_replication_slots and res == 0:
-            if os.path.exists('/tmp/pgconsul_replslots_backup'):
+        if restore_slots_from_backup:
+            if res == 0:
                 try:
-                    helpers.backup_dir('/tmp/pgconsul_replslots_backup', '%s/pg_replslot' % self.pgdata)
+                    helpers.backup_dir(backup_path, os.path.join(self.pgdata, 'pg_replslot'))
                 except Exception:
                     logging.warning('Could not restore replication slots after rewinding. Skipping it.')
         return res
 
     def _get_param_value(self, param):
         cursor = self._exec_query(f'SHOW {param}')
-        (value,) = cursor.fetchone()
+        (value, ) = cursor.fetchone()
         return value
 
     def _alter_system_set_param(self, param: str, value=None, reset=False) -> bool:
@@ -885,6 +895,7 @@ class Postgres(object):
         Raises:
             PostgresConnectionError: if the DB connection is lost.
         """
+
         def equal() -> bool:
             return self._get_param_value(param) == value
 
@@ -963,7 +974,8 @@ class Postgres(object):
         return self._alter_system_set_param('restore_command', self.DISABLED_RESTORE_COMMAND)
 
     def reset_wal_sources_stopped(self):
-        return self._alter_system_stopped('restore_command', None) and self._alter_system_stopped('primary_conninfo', None)
+        return self._alter_system_stopped('restore_command',
+                                          None) and self._alter_system_stopped('primary_conninfo', None)
 
     def resume_restoring_wal(self):
         return self._alter_system_set_param('restore_command', reset=True)
@@ -1094,7 +1106,7 @@ class Postgres(object):
     def is_wal_replay_paused(self):
         # Recovery control functions must not be evaluated on a primary.
         return self._exec_query(
-            'SELECT CASE WHEN pg_is_in_recovery() THEN pg_is_wal_replay_paused() ELSE false END;'
+            'SELECT CASE WHEN pg_is_in_recovery() THEN pg_is_wal_replay_paused() ELSE false END;',
         ).fetchone()[0]
 
     def ensure_replaying_wal(self):
@@ -1128,9 +1140,9 @@ class Postgres(object):
                 logging.debug('primary_conninfo is already empty')
 
             if not helpers.await_for(
-                self._is_wal_receiver_stopped,
-                timeout,
-                'walreceiver to stop',
+                    self._is_wal_receiver_stopped,
+                    timeout,
+                    'walreceiver to stop',
             ):
                 logging.error('Walreceiver did not stop within %.1fs after disable.', timeout)
                 return False
@@ -1170,7 +1182,8 @@ class Postgres(object):
         self._exec_query(f'SELECT pg_wal_replay_{pause_or_resume}();')
 
     def check_extension_installed(self, name):
-        cur = self._exec_query(f"SELECT * FROM pg_extension WHERE extname = '{name}';")
+        # The only caller passes the constant extension name 'lwaldump'.
+        cur = self._exec_query(f"SELECT * FROM pg_extension WHERE extname = '{name}';")  # noqa: S608  # nosec B608
         result = cur.fetchall()
         return len(result) == 1
 

@@ -161,7 +161,12 @@ def switchover(opts, conf):
         logging.warning('The -y/--yes option is deprecated and will be removed soon')
     try:
         switch = utils.Switchover(
-            conf=conf, primary=opts.primary, timeline=opts.timeline, new_primary=opts.destination, timeout=opts.timeout, from_cli=True,
+            conf=conf,
+            primary=opts.primary,
+            timeline=opts.timeline,
+            new_primary=opts.destination,
+            timeout=opts.timeout,
+            from_cli=True,
         )
         if opts.reset:
             return switch.reset(force=True)
@@ -228,7 +233,9 @@ def reset_all(opts, conf):
             # An in-flight enable iteration may add a child; daemons will retry after seeing disable.
             zk.delete_maintenance()
             deleted = helpers.await_for(
-                functools.partial(maintenance_disabled, zk), opts.timeout, 'deleting maintenance node'
+                functools.partial(maintenance_disabled, zk),
+                opts.timeout,
+                'deleting maintenance node',
             )
         except ZookeeperException as exc:
             raise ResetException(f'Could not reset node "{zk.MAINTENANCE_PATH}" in ZK') from exc
@@ -292,7 +299,7 @@ def _short_replica_infos(replics: ReplicaInfos | None) -> dict[str, str]:
                 replica.require('state'),
                 'sync_state {0}'.format(replica.require('sync_state')),
                 'replay_lag_msec {0}'.format(replica.require('replay_lag_msec')),
-            ]
+            ],
         )
     return ret
 
@@ -304,7 +311,7 @@ def parse_args():
     arg = argparse.ArgumentParser(
         description="""
         pgconsul utility
-        """
+        """,
     )
     arg.add_argument(
         '-c',
@@ -332,7 +339,9 @@ def parse_args():
     arg.set_defaults(action=lambda *_: arg.print_help())
 
     subarg = arg.add_subparsers(
-        help='possible actions', title='subcommands', description='for more info, see <subcommand> -h'
+        help='possible actions',
+        title='subcommands',
+        description='for more info, see <subcommand> -h',
     )
 
     # Init ZK command
@@ -356,7 +365,11 @@ def parse_args():
 
     maintenance_arg = subarg.add_parser('maintenance', aliases=['maint'], help='maintenance mode')
     maintenance_arg.add_argument(
-        '-m', '--mode', metavar='[enable, disable, show]', default='enable', help='Enable or disable maintenance mode'
+        '-m',
+        '--mode',
+        metavar='[enable, disable, show]',
+        default='enable',
+        help='Enable or disable maintenance mode',
     )
     maintenance_arg.add_argument(
         '-w',
@@ -366,7 +379,11 @@ def parse_args():
         default=False,
     )
     maintenance_arg.add_argument(
-        '-t', '--timeout', help='Set timeout for maintenance command with --wait_all option', type=int, default=5 * 60
+        '-t',
+        '--timeout',
+        help='Set timeout for maintenance command with --wait_all option',
+        type=int,
+        default=5 * 60,
     )
     maintenance_arg.set_defaults(action=maintenance)
 
@@ -401,7 +418,11 @@ def parse_args():
     )
     switch_arg.add_argument('-d', '--destination', help='sets host where to switch', default=None, metavar='<fqdn>')
     switch_arg.add_argument(
-        '-b', '--block', help='block until switchover completes or fails', default=False, action='store_true'
+        '-b',
+        '--block',
+        help='block until switchover completes or fails',
+        default=False,
+        action='store_true',
     )
     switch_arg.add_argument(
         '-t',
@@ -412,7 +433,11 @@ def parse_args():
         metavar='<sec>',
     )
     switch_arg.add_argument(
-        '-y', '--yes', help='deprecated; confirmation is assumed', default=False, action='store_true'
+        '-y',
+        '--yes',
+        help='deprecated; confirmation is assumed',
+        default=False,
+        action='store_true',
     )
     switch_arg.add_argument(
         '-r',
@@ -456,9 +481,7 @@ def parse_args():
         default=False,
         action='store_true',
     )
-    reset_all_arg.add_argument(
-        '-t', '--timeout', help='Set timeout for reset all command', type=int, default=5 * 60
-    )
+    reset_all_arg.add_argument('-t', '--timeout', help='Set timeout for reset all command', type=int, default=5 * 60)
     reset_all_arg.set_defaults(action=reset_all)
 
     try:

@@ -6,6 +6,7 @@ from typing import Any, Mapping, TypeVar
 
 Record = TypeVar('Record', bound='SparseRecord')
 
+
 @dataclass
 class SparseRecord:
     # Preserve absent keys separately from explicit nulls at legacy boundaries.
@@ -40,7 +41,8 @@ class SparseRecord:
     def to_dict(self) -> dict[str, Any]:
         result = dict(self._extra_fields)
         for item in fields(self):
-            if item.name.startswith('_') or (self._present_fields is not None and item.name not in self._present_fields):
+            if item.name.startswith('_') or (self._present_fields is not None
+                                             and item.name not in self._present_fields):
                 continue
             value = getattr(self, item.name)
             if hasattr(value, 'to_dict'):
@@ -49,6 +51,7 @@ class SparseRecord:
                 value = [row.to_dict() if hasattr(row, 'to_dict') else row for row in value]
             result[item.name] = value
         return result
+
 
 @dataclass(frozen=True)
 class ReplicationState:
@@ -65,6 +68,7 @@ class ReplicationState:
     def to_dict(self) -> tuple[str, str | None]:
         return (self.mode, self.synchronous_standby_names)
 
+
 @dataclass(frozen=True)
 class SsnInfo:
     value: str | None
@@ -73,10 +77,12 @@ class SsnInfo:
     def to_dict(self) -> tuple[str | None, str | None]:
         return (self.value, self.last_update)
 
+
 @dataclass(frozen=True, order=True)
 class ElectionVote:
     lsn: int
     priority: int
+
 
 @dataclass
 class ReplicaInfo(SparseRecord):
@@ -100,6 +106,7 @@ class ReplicaInfo(SparseRecord):
 
 
 ReplicaInfos = list[ReplicaInfo]
+
 
 @dataclass
 class WalReceiverInfo(SparseRecord):
@@ -136,6 +143,7 @@ class DbState(SparseRecord):
             converted['replics_info'] = [ReplicaInfo.from_dict(row) for row in converted['replics_info']]
         return super().from_dict(converted)
 
+
 @dataclass
 class MaintenanceState:
     status: str | None = None
@@ -146,6 +154,7 @@ class MaintenanceState:
             'status': self.status,
             'ts': self.ts,
         }
+
 
 @dataclass
 class SwitchoverPrimaryInfo(SparseRecord):
@@ -163,6 +172,7 @@ class SwitchoverPrimaryInfo(SparseRecord):
         if data is None:
             return None
         return super().from_dict(data)
+
 
 @dataclass
 class ZkState:
@@ -205,13 +215,18 @@ class ZkState:
             'switchover/state': self.switchover_state,
             'maintenance': self.maintenance.to_dict(),
             'last_leader': self.last_leader,
-            'synchronous_standby_names': {host: info.to_dict() for host, info in self.synchronous_standby_names.items()},
+            'synchronous_standby_names': {
+                host: info.to_dict()
+                for host, info in self.synchronous_standby_names.items()
+            },
         }
+
 
 @dataclass
 class SwitchoverPlan:
     primary: str
     timeline: int | None = None
+
 
 @dataclass
 class SwitchoverState:
