@@ -20,7 +20,6 @@ class Failover:
         self.zk = zk
         self.config = config
         self.timings = timings
-        self._logged_start_block: tuple[str, str] | None = None
 
     @staticmethod
     def electorate(state: ClusterState) -> set[str]:
@@ -45,37 +44,31 @@ class Failover:
     def _maybe_start(self, state: ClusterState, hostname: str) -> None:
         primary = state.desired_primary
         if primary is None or hostname not in self.electorate(state) or time.time() < state.next_failover_after:
-            self._logged_start_block = None
             return
         last_seen = self.zk.get_last_primary_availability_time()
         if last_seen is None:
             logging.debug('Cannot evaluate failover: last primary availability time is missing')
-            self._logged_start_block = None
             return
         elapsed = time.time() - last_seen
         if elapsed < self.config.primary_unavailability_timeout:
             logging.debug('Waiting for primary %s unavailability timeout: %.1f of %.1f seconds elapsed', primary, elapsed, self.config.primary_unavailability_timeout)
-            self._logged_start_block = None
             return
         logging.debug('Primary %s has been unavailable for %.1f seconds; checking failover conditions', primary, elapsed)
         if self.zk.is_host_alive(primary):
             logging.debug('Skipping failover: primary %s still holds its alive lock', primary)
-            self._logged_start_block = None
             return
         if not self.db.is_host_unreachable(primary, check_primary=False):
             logging.debug('Skipping failover: primary %s is reachable over PostgreSQL', primary)
-            self._logged_start_block = None
             return
         logging.debug('Primary %s has no alive lock and is unreachable over PostgreSQL', primary)
         timelines = {configuration.timeline for configuration in state.possible_write_configurations}
         if len(timelines) != 1:
-            self._log_start_block(state, 'Automatic failover v1 cannot handle multiple input timelines')
+            logging.error('Automatic failover v1 cannot handle multiple input timelines')
             return
         if any(configuration.primary != primary for configuration in state.possible_write_configurations):
-            self._log_start_block(state, 'Automatic failover v1 requires one previous primary')
+            logging.error('Automatic failover v1 requires one previous primary')
             return
         logging.debug('Failover v1 input is eligible: primary %s, timeline %s', primary, next(iter(timelines)))
-        self._logged_start_block = None
         if not self.zk.try_acquire_lock(self.zk.FAILOVER_MANAGER_LOCK_PATH):
             logging.debug('Failover manager lock is held by another host')
             return
@@ -101,12 +94,6 @@ class Failover:
                 self.timings.stop('switchover', track_as='switchover_failure')
         else:
             logging.debug('Cluster state CAS failed while starting failover voting')
-
-    def _log_start_block(self, state: ClusterState, reason: str) -> None:
-        marker = (state.state_id, reason)
-        if marker != self._logged_start_block:
-            logging.error('%s', reason)
-            self._logged_start_block = marker
 
     def _fail_switchover_request(self, operation: Operation) -> bool:
         request_id = operation.request_id
