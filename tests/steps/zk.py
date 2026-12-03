@@ -111,10 +111,21 @@ def step_zk_no_listed_keys_now(context, name):
         zk.close()
 
 
+def _resolve_key(context, name, key):
+    if key != '/pgconsul/postgresql/current_primary/replics_info':
+        return key
+    raw_state = helpers.get_zk_value(context, name, '/pgconsul/postgresql/cluster_state')
+    assert raw_state is not None, 'cluster_state does not exist'
+    primary = json.loads(raw_state)['desired_primary']
+    assert primary is not None, 'desired_primary is not set'
+    return f'/pgconsul/postgresql/all_hosts/{primary}/replics_info'
+
+
 @then('zookeeper "(?P<name>[a-zA-Z0-9_-]+)" has "(?P<n>[0-9]+)" values for key "(?P<key>[./a-zA-Z0-9_-]+)"')
 @helpers.retry_on_assert
 def step_zk_key_has_n_values(context, name, n, key):
     n = int(n)
+    key = _resolve_key(context, name, key)
     zk_value = helpers.get_zk_value(context, name, key)
     assert zk_value is not None, 'key {key} does not exists'.format(key=key)
     actual_values = json.loads(zk_value)
@@ -127,6 +138,7 @@ def step_zk_key_has_n_values(context, name, n, key):
 @helpers.retry_on_assert
 def step_zk_key_values(context, name, key):
     key = helpers.resolve_tags_in_string(context, key)
+    key = _resolve_key(context, name, key)
     if context.text:
         context.text = helpers.resolve_tags_in_string(context, context.text)
     helpers.LOG.debug(
@@ -179,6 +191,7 @@ def has_value_in_list(context, zk_name, key, value):
 
 
 def has_subset_of_values(context, zk_name, key, exp_values):
+    key = _resolve_key(context, zk_name, key)
     helpers.LOG.debug(f'has_subset_of_values: Checking {key} in {zk_name}')
     helpers.LOG.debug(f'has_subset_of_values: Expected values: {exp_values}')
     

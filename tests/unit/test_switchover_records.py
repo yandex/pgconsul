@@ -43,7 +43,8 @@ def cluster(monkeypatch):
 def test_short_cli_requires_present_replica_fields(cluster, monkeypatch, missing):
     row = {'client_hostname': 'replica', 'state': 'streaming', 'sync_state': 'sync', 'replay_lag_msec': 0}
     del row[missing]
-    cluster.records['replics_info'] = json.dumps([row])
+    cluster.records['cluster_state'] = ClusterState.initial('leader', 7, {'leader', 'replica'}).to_json()
+    cluster.records['all_hosts/leader/replics_info'] = json.dumps([row])
     monkeypatch.setattr(cli, 'create_zk', lambda **kwargs: cluster.zk)
     with pytest.raises(KeyError) as error:
         cli.show_info(SimpleNamespace(short=True, json=True), cluster.config)
@@ -55,7 +56,8 @@ def test_short_cli_requires_present_replica_fields(cluster, monkeypatch, missing
     ({'state': '', 'sync_state': '', 'replay_lag_msec': None}, ', sync_state , replay_lag_msec None'),
 ])
 def test_short_cli_preserves_replica_values(cluster, monkeypatch, capsys, values, expected):
-    cluster.records['replics_info'] = json.dumps([{'client_hostname': 'replica', **values}])
+    cluster.records['cluster_state'] = ClusterState.initial('leader', 7, {'leader', 'replica'}).to_json()
+    cluster.records['all_hosts/leader/replics_info'] = json.dumps([{'client_hostname': 'replica', **values}])
     monkeypatch.setattr(cli, 'create_zk', lambda **kwargs: cluster.zk)
     cli.show_info(SimpleNamespace(short=True, json=True), cluster.config)
     assert json.loads(capsys.readouterr().out)['replics_info'] == {'replica': expected}

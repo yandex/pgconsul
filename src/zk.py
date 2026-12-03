@@ -53,7 +53,6 @@ class Zookeeper(object):
     QUORUM_PATH = 'quorum'
     QUORUM_MEMBER_LOCK_PATH = f'{QUORUM_PATH}/members/%s'
 
-    REPLICS_INFO_PATH = 'replics_info'
     TIMELINE_INFO_PATH = 'timeline'
     FAILOVER_STATE_PATH = 'failover_state'
     FAILOVER_MUST_BE_RESET = 'failover_must_be_reset'
@@ -366,7 +365,6 @@ class Zookeeper(object):
             alive=alive,
             desired_primary=cluster_state.desired_primary if cluster_state is not None else None,
             cluster_state_id=cluster_state.state_id if cluster_state is not None else None,
-            replics_info=self.get_replics_info(),
             last_failover_time=self.get(self.LAST_FAILOVER_TIME_PATH, preproc=float),
             last_switchover_time=self.get(self.LAST_SWITCHOVER_TIME_PATH, preproc=float),
             failover_state=self.get(self.FAILOVER_STATE_PATH),
@@ -686,20 +684,6 @@ class Zookeeper(object):
             logging.exception('Failed to write timeline')
             return False
 
-    # === Global replics_info methods ===
-
-    def get_replics_info(self) -> ReplicaInfos | None:
-        data = self.get(self.REPLICS_INFO_PATH, preproc=json.loads)
-        return None if data is None else [ReplicaInfo.from_dict(replica) for replica in data]
-
-
-    def write_replics_info(self, replics_info: ReplicaInfos, need_lock: bool = True) -> bool:
-        try:
-            return self.write(self.REPLICS_INFO_PATH, [replica.to_dict() for replica in replics_info], preproc=json.dumps, need_lock=need_lock)
-        except Exception:
-            logging.exception('Failed to write replics_info')
-            return False
-
     # === Failover timestamps ===
 
 
@@ -850,17 +834,6 @@ class Zookeeper(object):
         """Reset simple primary switch flag for hostname."""
         if self.noexcept_get(self._get_simple_primary_switch_try_path(hostname)) != 'no':
             self.noexcept_write(self._get_simple_primary_switch_try_path(hostname), 'no', need_lock=False)
-
-    # === Stream-source replica info ===
-
-    def get_stream_source_replics_info(self, stream_from: str) -> ReplicaInfos | None:
-        """Return replics_info for a non-HA replica's stream source host."""
-        path = '{member_path}/{hostname}/replics_info'.format(
-            member_path=self.MEMBERS_PATH, hostname=stream_from
-        )
-        data = self.noexcept_get(path, preproc=json.loads)
-        return None if data is None else [ReplicaInfo.from_dict(replica) for replica in data]
-
 
     def get_alive_hosts(self, timeout=1, catch_except=True, all_hosts_timeout=None):
         ha_hosts = self.get_ha_hosts(catch_except=catch_except)

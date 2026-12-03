@@ -42,7 +42,7 @@ Feature: Single node
                 stream_from: postgresql1
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
-        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"
+        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/current_primary/replics_info"
         """
           - client_hostname: pgconsul_postgresql2_1.pgconsul_pgconsul_net
             state: streaming

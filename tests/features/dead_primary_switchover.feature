@@ -54,9 +54,9 @@ Feature: Switchover with dead primary
         And another of the containers "postgresql2,postgresql3" is a replica
         And postgresql in another of the containers "postgresql2,postgresql3" was not rewinded
         Then zookeeper "zookeeper1" has value "None" for key "/pgconsul/postgresql/failover_state"
-        Then zookeeper "zookeeper1" has "1" values for key "/pgconsul/postgresql/replics_info"
+        Then zookeeper "zookeeper1" has "1" values for key "/pgconsul/postgresql/current_primary/replics_info"
         When we connect to network container "postgresql1"
-        Then zookeeper "zookeeper1" has "2" values for key "/pgconsul/postgresql/replics_info"
+        Then zookeeper "zookeeper1" has "2" values for key "/pgconsul/postgresql/current_primary/replics_info"
 
     @switchover
     Scenario: Check successful switchover with dead primary (with destination)
@@ -112,6 +112,6 @@ Feature: Switchover with dead primary
         And another of the containers "postgresql2,postgresql3" is a replica
         And postgresql in another of the containers "postgresql2,postgresql3" was not rewinded
         Then zookeeper "zookeeper1" has value "None" for key "/pgconsul/postgresql/failover_state"
-        Then zookeeper "zookeeper1" has "1" values for key "/pgconsul/postgresql/replics_info"
+        Then zookeeper "zookeeper1" has "1" values for key "/pgconsul/postgresql/current_primary/replics_info"
         When we connect to network container "postgresql1"
-        Then zookeeper "zookeeper1" has "2" values for key "/pgconsul/postgresql/replics_info"
+        Then zookeeper "zookeeper1" has "2" values for key "/pgconsul/postgresql/current_primary/replics_info"

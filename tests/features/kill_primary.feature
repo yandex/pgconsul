@@ -157,7 +157,7 @@ Feature: Destroy primary in various scenarios
         Then container "new_replica" is a replica of container "new_primary"
         Then postgresql in container "new_replica" was not rewinded
         When we <repair> container "postgresql1"
-        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"
+        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/current_primary/replics_info"
         """
           - client_hostname: pgconsul_new_replica_1.pgconsul_pgconsul_net
             state: streaming

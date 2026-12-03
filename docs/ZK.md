@@ -10,9 +10,8 @@ It contains information about the promotion process of the new primary.
 * `QUORUM_PATH` = `quorum`
 The list of replicas that held `QUORUM_MEMBER_LOCK_PATH` in the previous iteration. Only those replicas that are part of the quorum participate in the failover process. It is updated by the primary at each trouble-free iteration.
 
-* `REPLICS_INFO_PATH` = `replics_info`
-Contains information from the `pg_stat_replication` on the current primary.
-It is used to select the most relevant replica during switchover/failover.
+* `HOST_REPLICS_INFO_PATH` = `all_hosts/%fqdn%/replics_info`
+Contains a diagnostic snapshot of `pg_stat_replication` on that host. The CLI displays the desired primary's snapshot. Cluster decisions use local PostgreSQL state; logs also report local state directly.
 
 * `SWITCHOVER_STATE_PATH' = `switchover/state`
 switchover starts with the fact that the CLI or worker writes `scheduled` here.

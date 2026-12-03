@@ -10,6 +10,7 @@ import pytest
 import psycopg2
 
 from src import helpers
+from src.cluster_state import ClusterState
 from src.main import Pgconsul
 from src.types import DbState, ZkState
 from src.pg import Postgres, PostgresConfig
@@ -132,10 +133,8 @@ def test_historical_replica_row_survives_cache_and_zk_readers(postgres, zookeepe
     assert state.replics_info[0].to_dict() == row
     postgres.db.save_state(state)
     assert json.loads(cache.read_text())['replics_info'] == [row]
-    data['replics_info'] = json.dumps([row])
     data['all_hosts/leader/replics_info'] = json.dumps([row])
-    for replicas in (zk.get_replics_info(), zk.get_host_replics_info('leader'), zk.get_stream_source_replics_info('leader')):
-        assert replicas[0].to_dict() == row
+    assert zk.get_host_replics_info('leader')[0].to_dict() == row
 
 
 def test_unvalidated_timeline_survives_daemon_snapshot(consul, zookeeper):
@@ -296,7 +295,7 @@ def test_legacy_cache_status_and_real_cli_serializers(tmp_path, capsys, monkeypa
     payload = {'role': 'primary', 'wal_receiver': {'slot_name': None}, 'sessions_ratio': 23.5,
                'replication_state': ['async', None], 'replics_info': [{'application_name': 'cached'}]}
     (tmp_path / '.pgconsul_db_state.cache').write_text(json.dumps(payload))
-    zk_state = ZkState(alive=True, timeline=9, lock_version='42', replics_info=None)
+    zk_state = ZkState(alive=True, timeline=9, lock_version='42')
     conf = MagicMock()
     conf.get.return_value = str(tmp_path)
     with patch('src.cli.create_zk') as create_zk:
@@ -352,7 +351,10 @@ def test_diagnostic_strings_from_zk_reach_status_and_cli_without_rewriting_recor
         {'client_hostname': '', 'state': 'streaming'},
         {'client_hostname': 'replica.example', 'state': 'streaming'},
     ]
-    records['replics_info'] = json.dumps(rows)
+    records['all_hosts/leader/replics_info'] = json.dumps(rows)
+    records['cluster_state'] = ClusterState.initial('leader', 7, {'leader'}).to_json()
+    zk_transport.get_with_version.side_effect = None
+    zk_transport.get_with_version.return_value = (records['cluster_state'], 0)
     if leader is not None:
         records['last_leader'] = leader
     records.update({
@@ -377,7 +379,7 @@ def test_diagnostic_strings_from_zk_reach_status_and_cli_without_rewriting_recor
     status = json.loads((tmp_path / 'pgconsul.status').read_text())['zk_state']
     assert status['last_leader'] == leader
     assert status['synchronous_standby_names'] == expected_ssn
-    assert status['replics_info'] == rows
+    assert 'replics_info' not in status
 
     conf = MagicMock()
     conf.get.return_value = str(tmp_path)

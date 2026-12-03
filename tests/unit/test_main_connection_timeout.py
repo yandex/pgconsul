@@ -138,7 +138,7 @@ def test_run_iteration_fences_primary_or_detached_replica_when_zk_read_fails(sta
     state_consul.config.close_detached_after = 10
     state_consul.db.get_state.return_value = DbState(alive=role is not None, role=role)
     state_consul.db.get_replication_state.return_value = ReplicationState('sync', 'ANY 1(replica)')
-    cluster.records.update({'replics_info': '[]', 'maintenance': 'enable'})
+    cluster.records['maintenance'] = 'enable'
     before = dict(cluster.records)
 
     def disconnect(path):

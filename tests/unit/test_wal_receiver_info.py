@@ -11,7 +11,7 @@ from tests.unit.state_samples import DB_DEFAULTS
 from tests.unit.state_fixtures import state_cluster, state_consul  # noqa: F401
 
 
-DEFAULTS = {'pid': 0, 'status': '', 'slot_name': '', 'last_msg_receipt_time_msec': 0, 'conninfo': ''}
+DEFAULTS = {'pid': 0, 'status': '', 'slot_name': '', 'last_msg_receipt_time_msec': 0, 'conninfo': '', 'sender_host': None}
 
 
 @pytest.mark.parametrize('payload', [
@@ -102,7 +102,8 @@ def test_detached_replica_uses_receiver_time_without_normalization(payload, stal
         instance.db.pgpooler.assert_not_called()
 
 
-@pytest.mark.parametrize('local_payload', [None, {}, {'status': None}])
+@pytest.mark.parametrize('local_payload', [None, {}, {'status': None}, {'status': 'streaming', 'sender_host': 'other'},
+                                           {'status': 'streaming', 'sender_host': 'upstream'}])
 @pytest.mark.parametrize('source_payload', [None, {}, {'status': None}, {'status': 'streaming'}])
 def test_cascade_distinguishes_receiver_presence_from_source_streaming(state_consul, state_cluster, local_payload, source_payload):
     cluster = state_cluster
@@ -111,18 +112,18 @@ def test_cascade_distinguishes_receiver_presence_from_source_streaming(state_con
     cluster.holders.update({'quorum/members/me': ['me'], 'replication_sources/old': ['me']})
     cluster.records.update({
         'replication_sources/old': '', 'replication_sources/upstream': '',
-        'all_hosts/upstream/replics_info': '[{"application_name":"me","state":"streaming"}]',
         'all_hosts/upstream/wal_receiver': json.dumps(source_payload),
     })
     # The external DB remains in recovery after its upstream is reconfigured.
     state_consul.db.get_role.return_value = 'replica'
     state_consul.non_ha_replica_iter(
-        DbState.from_dict({'wal_receiver': local_payload}), ZkState(alive=True, replics_info=[]),
+        DbState.from_dict({'wal_receiver': local_payload}), ZkState(alive=True),
     )
-    switches_upstream = not local_payload and source_payload == {'status': 'streaming'}
-    assert cluster.holders.get('replication_sources/upstream', []) == (['me'] if local_payload or switches_upstream else [])
-    assert cluster.holders['quorum/members/me'] == (['me'] if local_payload else [])
-    if local_payload or switches_upstream:
+    streaming = local_payload == {'status': 'streaming', 'sender_host': 'upstream'}
+    switches_upstream = not streaming and source_payload == {'status': 'streaming'}
+    assert cluster.holders.get('replication_sources/upstream', []) == (['me'] if streaming or switches_upstream else [])
+    assert cluster.holders['quorum/members/me'] == (['me'] if streaming else [])
+    if streaming or switches_upstream:
         assert cluster.holders['replication_sources/old'] == []
     if switches_upstream:
         state_consul.db.recovery_conf.assert_called_with('create', 'upstream')

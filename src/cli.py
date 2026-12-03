@@ -263,6 +263,8 @@ def _show_info(opts, conf):
         state = zk.get_state()
         zk_state = state.to_dict()
         zk_state['primary'] = state.desired_primary
+        replics_info = zk.get_host_replics_info(state.desired_primary) if state.desired_primary else None
+        zk_state['replics_info'] = [row.to_dict() for row in replics_info] if replics_info is not None else None
         maintenance_path = zk.MAINTENANCE_PATH
         last_failover_path = zk.LAST_FAILOVER_TIME_PATH
     if state.maintenance.status is None:
@@ -274,7 +276,7 @@ def _show_info(opts, conf):
             'primary': zk_state['primary'],
             'last_failover_time': zk_state[last_failover_path],
             'maintenance': zk_state[maintenance_path],
-            'replics_info': _short_replica_infos(state.replics_info),
+            'replics_info': _short_replica_infos(replics_info),
         }
 
     db_state = _get_db_state(conf)

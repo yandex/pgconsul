@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from src.main import RecoveryChecks
-from src.types import DbState, ReplicaInfo, ZkState
+from src.types import DbState, ZkState
 from src.exceptions import PostgresConnectionError
 
 
@@ -63,7 +63,6 @@ def _make_instance():
     inst._replication_manager = MagicMock()
     inst.last_zk_host_stat_write = 0.0
     inst.checks = RecoveryChecks()
-    inst.zk.REPLICS_INFO_PATH = 'replics_info'
     inst.zk.TIMELINE_INFO_PATH = 'timeline_info'
     inst.zk.SWITCHOVER_LOCK_PATH = 'switchover_lock'
     return inst
@@ -86,14 +85,7 @@ class TestNonHaReplicaIterPropagation:
         inst = _make_instance()
         inst.zk.get_host_op.return_value = None
         inst.config.stream_from = 'upstream'
-        # Force streaming=True so we reach start_pooler → pgpooler('status') (DB call).
-        with patch.object(inst, '_get_streaming_replica_from_replics_info', return_value=ReplicaInfo.from_dict({'state': 'streaming'})):
-            inst.db.pgpooler.side_effect = PostgresConnectionError('db down')
-
-            zk_state = ZkState(
-                alive=True,
-                replics_info=[],
-                switchover=None,  # required by _check_replica_switchover
-            )
-            with pytest.raises(PostgresConnectionError):
-                inst.non_ha_replica_iter(DbState.from_dict({'wal_receiver': {'status': 'streaming'}}), zk_state)
+        inst.db.pgpooler.side_effect = PostgresConnectionError('db down')
+        zk_state = ZkState(alive=True)
+        with pytest.raises(PostgresConnectionError):
+            inst.non_ha_replica_iter(DbState.from_dict({'wal_receiver': {'status': 'streaming', 'sender_host': 'upstream'}}), zk_state)

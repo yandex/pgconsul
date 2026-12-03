@@ -97,7 +97,7 @@ Feature: Destroy synchronous replica in various scenarios
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then container "postgresql2" is in quorum group
-        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"
+        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/current_primary/replics_info"
         """
           - client_hostname: pgconsul_postgresql2_1.pgconsul_pgconsul_net
             state: streaming
@@ -105,7 +105,7 @@ Feature: Destroy synchronous replica in various scenarios
         """
         When we kill "pgconsul" in container "postgresql2" with signal "SIGKILL"
         And we wait "10.0" seconds
-        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"
+        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/current_primary/replics_info"
         """
           - client_hostname: pgconsul_postgresql2_1.pgconsul_pgconsul_net
             state: streaming
@@ -114,7 +114,7 @@ Feature: Destroy synchronous replica in various scenarios
         When we start "pgconsul" in container "postgresql2" 
         Then container "postgresql2" is a replica of container "postgresql1"
         Then container "postgresql2" is in quorum group
-        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"
+        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/current_primary/replics_info"
         """
           - client_hostname: pgconsul_postgresql2_1.pgconsul_pgconsul_net
             state: streaming
@@ -161,7 +161,7 @@ Feature: Destroy synchronous replica in various scenarios
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then container "postgresql2" is in quorum group
-        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"
+        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/current_primary/replics_info"
         """
           - client_hostname: pgconsul_postgresql2_1.pgconsul_pgconsul_net
             state: streaming
@@ -172,13 +172,13 @@ Feature: Destroy synchronous replica in various scenarios
         Then container "postgresql1" replication state is "sync"
         When we wait "35.0" seconds
         Then container "postgresql1" replication state is "async"
-        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"
+        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/current_primary/replics_info"
         """
         """
         When we connect to network container "postgresql2" 
         Then container "postgresql2" is a replica of container "postgresql1"
         Then container "postgresql2" is in quorum group
-        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"
+        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/current_primary/replics_info"
         """
           - client_hostname: pgconsul_postgresql2_1.pgconsul_pgconsul_net
             state: streaming

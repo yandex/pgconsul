@@ -548,7 +548,7 @@ class Postgres(object):
         """
         query = """SELECT pid, status, slot_name,
                    COALESCE(1000*EXTRACT(epoch FROM last_msg_receipt_time), 0)::bigint AS last_msg_receipt_time_msec,
-                   conninfo FROM pg_stat_wal_receiver"""
+                   conninfo, sender_host FROM pg_stat_wal_receiver"""
         result = self._get(query)
         if result:
             return WalReceiverInfo.from_dict(result[0])
@@ -621,13 +621,15 @@ class Postgres(object):
                 break
         return True
 
-    def check_walreceiver(self) -> bool:
-        """Check if walreceiver is running via pg_stat_wal_receiver.
+    def check_walreceiver(self, source: str) -> bool:
+        """Check whether walreceiver is streaming from the given source.
 
         Raises:
             PostgresConnectionError: if the DB connection is lost.
         """
-        cur = self._exec_query('SELECT pid FROM pg_stat_wal_receiver WHERE status = \'streaming\'')
+        cur = self._exec_query(
+            "SELECT pid FROM pg_stat_wal_receiver WHERE status = 'streaming' AND sender_host = %(source)s", source=source
+        )
         return bool(cur.fetchall())
 
     def is_ready_for_pg_rewind(self):

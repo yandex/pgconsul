@@ -103,6 +103,7 @@ class WalReceiverInfo(SparseRecord):
     slot_name: str = ''
     last_msg_receipt_time_msec: int = 0
     conninfo: str = ''
+    sender_host: str | None = None
 
 
 @dataclass
@@ -164,7 +165,6 @@ class ZkState:
     alive: bool = False
     desired_primary: str | None = None
     cluster_state_id: str | None = None
-    replics_info: ReplicaInfos | None = None
     last_failover_time: float | None = None
     last_switchover_time: float | None = None
     failover_state: str | None = None
@@ -179,7 +179,6 @@ class ZkState:
     maintenance: MaintenanceState = field(default_factory=MaintenanceState)
     last_leader: str | None = None
     lock_version: str | None = None
-    replics_info_written: bool | None = field(default=None, repr=False)
     synchronous_standby_names: dict[str, SsnInfo] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, object]:
@@ -187,7 +186,6 @@ class ZkState:
             'alive': self.alive,
             'desired_primary': self.desired_primary,
             'cluster_state_id': self.cluster_state_id,
-            'replics_info': [row.to_dict() for row in self.replics_info] if self.replics_info is not None else None,
             'last_failover_time': self.last_failover_time,
             'last_switchover_time': self.last_switchover_time,
             'failover_state': self.failover_state,

@@ -27,7 +27,7 @@ from .replication_manager import ReplicationManager, create_replication_manager
 from .slot_manager import ReplicationSlotManager, create_replication_slot_manager
 from .switchover import Switchover
 from .timings import TimingTracker
-from .types import DbState, ReplicaInfo, ReplicaInfos, ZkState
+from .types import DbState, WalReceiverInfo, ZkState
 from .zk import Zookeeper, ZookeeperException, create_zk
 
 
@@ -450,8 +450,7 @@ class Pgconsul:
             elif db_state.role == 'primary' and hostname == state.desired_primary:
                 self.db.ensure_archiving_wal()
                 self._slot_manager.handle_slots()
-                if db_state.replics_info is not None:
-                    self.zk.write_replics_info(db_state.replics_info, need_lock=False)
+                self.write_host_stat(hostname, db_state)
             if operation.phase == 'voting' and db_state.role == 'primary' and hostname == state.desired_primary:
                 fresh = self.zk.get_cluster_state()
                 if fresh is not None and fresh.state_id == state.state_id:
@@ -491,9 +490,7 @@ class Pgconsul:
         self.zk.write_last_primary_availability_time(need_lock=False)
         self.db.ensure_archiving_wal()
         self._slot_manager.handle_slots()
-        if db_state.replics_info is not None:
-            self.zk.write_replics_info(db_state.replics_info, need_lock=False)
-            self.write_host_stat(hostname, db_state)
+        self.write_host_stat(hostname, db_state)
         if db_state.timeline is not None:
             self.zk.write_timeline(self.db.get_primary_timeline(), need_lock=False)
         if operation.kind == 'switchover':
@@ -652,21 +649,9 @@ class Pgconsul:
         if not pooler_service_running and start_pooler:
             self.db.pgpooler('start')
 
-    def get_replics_info(self, zk_state: ZkState) -> ReplicaInfos | None:
-        stream_from = self.config.stream_from
-        if stream_from:
-            return self.zk.get_stream_source_replics_info(stream_from)
-        return zk_state.replics_info
-
-
-    def _get_streaming_replica_from_replics_info(self, fqdn, replics_info: ReplicaInfos | None) -> ReplicaInfo | None:
-        if not replics_info:
-            return None
-        app_name = helpers.app_name_from_fqdn(fqdn)
-        for replica in replics_info:
-            if replica.require('application_name') == app_name and replica.require('state') == 'streaming':
-                return replica
-        return None
+    @staticmethod
+    def _receiver_streams_from(receiver: WalReceiverInfo | None, source: str | None) -> bool:
+        return bool(receiver and source and receiver.status == 'streaming' and receiver.sender_host == source)
 
 
     def non_ha_replica_iter(self, db_state: DbState, zk_state: ZkState):
@@ -678,21 +663,16 @@ class Pgconsul:
         self.write_host_stat(my_hostname, db_state)
         stream_from = self.config.stream_from
         can_delayed = self.config.can_delayed
-        replics_info = self.get_replics_info(zk_state) or []
-        streaming = self._get_streaming_replica_from_replics_info(
-            my_hostname, replics_info
-        ) and bool(db_state.require('wal_receiver'))
-        streaming_from_primary = self._get_streaming_replica_from_replics_info(
-            my_hostname, zk_state.replics_info
-        ) and bool(db_state.require('wal_receiver'))
+        receiver = db_state.require('wal_receiver')
+        current_primary = zk_state.desired_primary
+        streaming = self._receiver_streams_from(receiver, stream_from)
+        streaming_from_primary = self._receiver_streams_from(receiver, current_primary)
         logging.info(
-            'Streaming: %s, streaming from primary: %s, wal_receiver: %s, replics_info: %s',
+            'Streaming: %s, streaming from primary: %s, wal_receiver: %s',
             streaming,
             streaming_from_primary,
-            db_state.require('wal_receiver'),
-            replics_info,
+            receiver,
         )
-        current_primary = zk_state.desired_primary
         cluster_state = self.zk.get_cluster_state()
         if cluster_state is not None and cluster_state.operation.kind == 'switchover' and cluster_state.operation.phase == 'promoting':
             if db_state.primary_fqdn == cluster_state.operation.source:
@@ -705,15 +685,11 @@ class Pgconsul:
             logging.warning('Seems that we are not really streaming WAL from %s.', stream_from)
             self._replication_manager.leave_sync_group()
             replication_source_is_dead = self.db.is_host_unreachable(primary=stream_from, check_primary=False)
-            replication_source_replica_info = self._get_streaming_replica_from_replics_info(
-                stream_from, zk_state.replics_info
-            )
             wal_receiver_info = self.zk.get_host_wal_receiver(stream_from)
             logging.debug('wal_receiver_info: {}'.format(wal_receiver_info))
             replication_source_streams = bool(
                 wal_receiver_info and wal_receiver_info.status == 'streaming'
             )
-            logging.debug('replication_source_replica_info: %s', replication_source_replica_info)
 
             if replication_source_is_dead:
                 # Replication source is dead. We need to streaming from primary while it became alive and start streaming from primary.
@@ -1058,13 +1034,6 @@ class Pgconsul:
 
         return helpers.await_for_value(check_recovery_start, limit, 'PostgreSQL started archive recovery')
 
-    def _get_replics_info_from_zk(self, primary) -> ReplicaInfos | None:
-        if primary:
-            return self.zk.get_host_replics_info(primary)
-        else:
-            return self.zk.get_replics_info()
-
-
     def _check_postgresql_streaming(self, primary):
         self._acquire_replication_source_slot_lock(primary)
         is_db_alive, terminal_state = self.db.is_alive_and_in_terminal_state()
@@ -1083,16 +1052,10 @@ class Pgconsul:
             logging.warning("PostgreSQL is not a replica, so it can't be streaming.")
             return False
 
-        try:
-            replica_infos = self._get_replics_info_from_zk(primary)
-        except ZookeeperException:
-            logging.error("Can't get replics_info from ZK. Won't wait for timeout.")
-            return False
-
         # Best-Effort (ADR-0002 §3): self-healing — a DB loss returns None so
         # the _wait_for_streaming loop retries on the next tick.
         try:
-            if replica_infos is not None and (pgconsul._is_caught_up(replica_infos) and self.db.check_walreceiver()):
+            if self.db.check_walreceiver(primary):
                 logging.debug('PostgreSQL has started streaming from {}'.format(primary))
                 return True
         except PostgresConnectionError:
