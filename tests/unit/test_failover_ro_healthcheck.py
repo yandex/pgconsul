@@ -28,9 +28,13 @@ def make_failover(reports):
     return Failover(db, zk, config, MagicMock(spec=TimingTracker)), db, zk
 
 
+def failed_report(state, checked_at):
+    return {'state_id': state.state_id, 'primary': 'p', 'timeline': 1, 'unreachable_since': checked_at - 30, 'checked_at': checked_at}
+
+
 def test_read_quorum_of_failed_healthchecks_can_start_failover():
     state = replace(ClusterState.initial('p', 1, {'p', 'a', 'b', 'c'}), version=1)
-    reports = {'b': {'state_id': state.state_id, 'primary': 'p', 'timeline': 1, 'unreachable': True, 'unreachable_for': 30.0, 'checked_at': time.time()}}
+    reports = {'b': failed_report(state, time.time())}
     failover, _, zk = make_failover(reports)
 
     failover.tick(state, DbState(role='replica'), 'a')
@@ -39,7 +43,7 @@ def test_read_quorum_of_failed_healthchecks_can_start_failover():
     assert next_state.operation.kind == 'failover'
     assert next_state.operation.phase == 'voting'
     assert next_state.operation.electorate == ('a', 'b', 'c')
-    assert reports['a']['unreachable'] is True
+    assert reports['a']['unreachable_since'] is not None
 
 
 def test_missing_read_quorum_does_not_start_failover():
@@ -54,7 +58,7 @@ def test_missing_read_quorum_does_not_start_failover():
 
 def test_stale_healthcheck_does_not_count_toward_read_quorum():
     state = replace(ClusterState.initial('p', 1, {'p', 'a', 'b', 'c'}), version=1)
-    reports = {'b': {'state_id': state.state_id, 'primary': 'p', 'timeline': 1, 'unreachable': True, 'unreachable_for': 30.0, 'checked_at': time.time() - 10}}
+    reports = {'b': failed_report(state, time.time() - 10)}
     failover, _, zk = make_failover(reports)
 
     failover.tick(state, DbState(role='replica'), 'a')
@@ -73,7 +77,7 @@ def test_each_write_configuration_needs_its_own_read_quorum():
         ),
         version=1,
     )
-    reports = {'b': {'state_id': state.state_id, 'primary': 'p', 'timeline': 1, 'unreachable': True, 'unreachable_for': 30.0, 'checked_at': time.time()}}
+    reports = {'b': failed_report(state, time.time())}
     failover, _, zk = make_failover(reports)
 
     failover.tick(state, DbState(role='replica'), 'a')

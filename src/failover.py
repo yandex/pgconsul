@@ -21,7 +21,7 @@ class Failover:
         self.config = config
         self.timings = timings
         self._ro_healthcheck_target: tuple[str, int] | None = None
-        self._ro_unreachable_since: float | None = None
+        self._ro_unreachable_since_monotonic: float | None = None
 
     @staticmethod
     def electorate(state: ClusterState) -> set[str]:
@@ -49,25 +49,26 @@ class Failover:
         primary = state.desired_primary
         if primary is None:
             self._ro_healthcheck_target = None
-            self._ro_unreachable_since = None
+            self._ro_unreachable_since_monotonic = None
             return True
         timeline = state.possible_write_configurations[-1].timeline
         target = (primary, timeline)
         if target != self._ro_healthcheck_target:
             self._ro_healthcheck_target = target
-            self._ro_unreachable_since = None
+            self._ro_unreachable_since_monotonic = None
         unreachable = self.db.is_host_unreachable(primary, check_primary=False)
-        checked_at = time.monotonic()
+        checked_at_monotonic = time.monotonic()
+        checked_at = time.time()
         if unreachable:
-            if self._ro_unreachable_since is None:
-                self._ro_unreachable_since = checked_at
-            unreachable_for = checked_at - self._ro_unreachable_since
+            if self._ro_unreachable_since_monotonic is None:
+                self._ro_unreachable_since_monotonic = checked_at_monotonic
+            unreachable_since = checked_at - (checked_at_monotonic - self._ro_unreachable_since_monotonic)
         else:
-            self._ro_unreachable_since = None
-            unreachable_for = 0.0
+            self._ro_unreachable_since_monotonic = None
+            unreachable_since = None
         report = {
             'state_id': state.state_id, 'primary': primary, 'timeline': timeline,
-            'unreachable': unreachable, 'unreachable_for': unreachable_for, 'checked_at': time.time(),
+            'unreachable_since': unreachable_since, 'checked_at': checked_at,
         }
         return self.zk.write_host_primary_ro_healthcheck(hostname, report)
 
@@ -95,13 +96,11 @@ class Failover:
             report = self.zk.get_host_primary_ro_healthcheck(candidate)
             if not report or report.get('state_id') != state.state_id or report.get('primary') != primary or report.get('timeline') != timeline:
                 continue
-            duration = report.get('unreachable_for')
             checked_at = report.get('checked_at')
-            if (
-                report.get('unreachable') is True
-                and type(duration) in (int, float) and duration >= self.config.primary_unavailability_timeout
-                and type(checked_at) in (int, float) and 0 <= now - checked_at <= max_report_age
-            ):
+            unreachable_since = report.get('unreachable_since')
+            if type(checked_at) not in (int, float) or type(unreachable_since) not in (int, float):
+                continue
+            if 0 <= now - checked_at <= max_report_age and checked_at - unreachable_since >= self.config.primary_unavailability_timeout:
                 failed_checks.add(candidate)
         for configuration in state.possible_write_configurations:
             count = len(set(configuration.replicas) & failed_checks)
