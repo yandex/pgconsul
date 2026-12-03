@@ -56,13 +56,13 @@ class Switchover:
         if value.status != 'requested' or value.source_primary not in (None, state.desired_primary):
             return
         source = state.possible_write_configurations[0]
-        connected = {
-            host for host in source.replicas
-            if self.zk.is_host_alive(host) and any(
-                row.application_name == helpers.app_name_from_fqdn(host) and row.state == 'streaming'
-                for row in db_state.replics_info or []
-            )
-        }
+        streaming_apps = {row.application_name for row in db_state.replics_info or [] if row.state == 'streaming'}
+        connected: set[str] = set()
+        for host in source.replicas:
+            if not self.zk.is_host_alive(host):
+                continue
+            if helpers.app_name_from_fqdn(host) in streaming_apps:
+                connected.add(host)
         requested = value.target_primary
         if requested is not None:
             if requested not in connected:
