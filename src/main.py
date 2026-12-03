@@ -1546,14 +1546,8 @@ class Pgconsul:
         if not self._check_last_failover_timeout():
             return False
 
-        if not self._check_primary_ro_health(self._primary_healthcheck_host or self.db.get_primary_fqdn()):
-            logging.warning(
-                'According to ZK primary has died but it is still accessible through libpq. Not doing anything.'
-            )
-            return False
-
         unreachable_for = time.monotonic() - self._primary_unreachable_since if self._primary_unreachable_since is not None else 0.0
-        if unreachable_for < self.config.primary_unavailability_timeout:
+        if self._primary_unreachable_since is None or unreachable_for < self.config.primary_unavailability_timeout:
             logging.info('Primary RO health check has been red for %.1f of %.1f seconds; waiting.', unreachable_for, self.config.primary_unavailability_timeout)
             return False
 
