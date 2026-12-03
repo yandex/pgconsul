@@ -154,8 +154,14 @@ def switchover(opts, conf):
     """
     Perform planned switchover.
     """
+    if opts.reset:
+        print('switchover --reset is removed; use reset-all')
+        sys.exit(1)
     if getattr(opts, 'switchover_action', None) == 'stop':
         print('switchover stop: not implemented')
+        sys.exit(1)
+    if opts.timeline is not None:
+        print('--timeline override is removed; use --expected-timeline to check the cluster timeline')
         sys.exit(1)
     if opts.yes:
         logging.warning('The -y/--yes option is deprecated and will be removed soon')
@@ -164,7 +170,7 @@ def switchover(opts, conf):
         if state is None:
             logging.error('Cluster state is not initialized')
             sys.exit(1)
-        if opts.timeline is not None and int(opts.timeline) != state.possible_write_configurations[-1].timeline:
+        if opts.expected_timeline is not None and opts.expected_timeline != state.possible_write_configurations[-1].timeline:
             logging.error('Requested timeline does not match cluster state')
             sys.exit(1)
         request_id = create_switchover_request(zk, opts.primary, opts.destination, opts.timeout)
@@ -181,20 +187,22 @@ def switchover(opts, conf):
                 logging.error('Switchover request was replaced')
                 sys.exit(2)
             status = request[0].get('status')
-            if status in ('failed', 'done'):
-                current = zk.get_cluster_state()
-                if status == 'failed' and (
-                    current is None or current.operation.kind != 'switchover' or current.operation.request_id != request_id
-                ):
-                    sys.exit(2)
+            current = zk.get_cluster_state()
+            if status == 'failed' and (
+                current is None or current.operation.kind != 'switchover' or current.operation.request_id != request_id
+            ):
+                sys.exit(2)
             if status == 'done':
                 if current is not None and current.operation.kind == 'idle':
-                    replics = zk.get_replics_info() or []
-                    if opts.replicas is None or sum(row.state == 'streaming' for row in replics) >= opts.replicas:
-                        return
+                    return
             time.sleep(1)
         logging.error('Timed out waiting for switchover request %s', request_id)
         sys.exit(2)
+
+
+def failover(opts, conf):
+    print('failover --reset is removed; use reset-all')
+    sys.exit(1)
 
 
 def reset_all(opts, conf):
@@ -395,9 +403,8 @@ def parse_args():
         help='perform graceful switchover',
         description="""
         Perform graceful switchover of the current primary.
-        The default is to auto-detect its hostname and
-        timeline in ZK.
-        This behaviour can be overridden with options below.
+        The current primary and timeline come from cluster state.
+        Options below can check them or select the target.
         """,
     )
     switch_arg.add_argument('switchover_action', nargs='?', choices=('stop',), help='stop switchover (not implemented)')
@@ -416,16 +423,15 @@ def parse_args():
     switch_arg.add_argument(
         '-y', '--yes', help='deprecated; confirmation is assumed', default=False, action='store_true'
     )
-    switch_arg.add_argument(
-        '--replicas',
-        help='if in blocking mode, wait until this number of replicas become online',
-        type=int,
-        default=None,
-        metavar='<int>',
-    )
-    switch_arg.add_argument('--primary', help='override current primary hostname', default=None, metavar='<fqdn>')
-    switch_arg.add_argument('--timeline', help='expected current primary timeline', type=int, default=None, metavar='<timeline>')
+    switch_arg.add_argument('-r', '--reset', help='removed; use reset-all', action='store_true')
+    switch_arg.add_argument('--primary', help='expected current primary hostname', default=None, metavar='<fqdn>')
+    switch_arg.add_argument('--timeline', help='legacy override; use --expected-timeline instead', metavar='<timeline>')
+    switch_arg.add_argument('--expected-timeline', help='expected current primary timeline', type=int, metavar='<timeline>')
     switch_arg.set_defaults(action=switchover)
+
+    fail_arg = subarg.add_parser('failover', help='legacy reset command; use reset-all')
+    fail_arg.add_argument('-r', '--reset', help='removed; use reset-all', action='store_true')
+    fail_arg.set_defaults(action=failover)
 
     reset_all_arg = subarg.add_parser('reset-all', help='reset all nodes except members')
     reset_all_arg.add_argument(

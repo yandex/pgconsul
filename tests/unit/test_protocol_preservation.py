@@ -67,7 +67,7 @@ def test_switchover_reader_preserves_timeline_type(state_cluster, value):
     assert state_cluster.zk.get_state().to_dict()['switchover'] == record
 
 
-def test_cli_timeline_override_remains_a_string(monkeypatch):
+def test_legacy_cli_timeline_override_remains_a_string(monkeypatch):
     monkeypatch.setattr('sys.argv', ['pgconsul-util', 'switchover', '--timeline', '7'])
     assert cli.parse_args().timeline == '7'
 
