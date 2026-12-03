@@ -1519,19 +1519,18 @@ class Pgconsul:
             return False
         return True
 
-    def _check_primary_ro_health(self, primary: str | None) -> bool:
+    def _check_primary_ro_health(self, primary: str | None) -> None:
         if primary != self._primary_healthcheck_host:
             self._primary_healthcheck_host = primary
             self._primary_unreachable_since = None
         if primary is None:
-            return False
+            return
         unreachable = self.db.is_host_unreachable(primary, check_primary=False)
         if unreachable:
             if self._primary_unreachable_since is None:
                 self._primary_unreachable_since = time.monotonic()
         else:
             self._primary_unreachable_since = None
-        return unreachable
 
     def _can_do_failover(self, switchover_in_progress=False):
         autofailover = self.config.autofailover
