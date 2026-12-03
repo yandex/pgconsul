@@ -131,12 +131,25 @@ def pg_restart(opts, conf):
         if not db.is_alive():
             raise RuntimeError('Local PostgreSQL is unavailable')
         hostname = helpers.get_hostname()
-        if not zk.try_enable_maintenance():
-            raise RuntimeError('A cluster maintenance operation already exists')
+        try:
+            if not zk.try_enable_maintenance():
+                raise RuntimeError('A cluster maintenance operation already exists')
+        except (ZookeeperException, RuntimeError):
+            logging.error('Could not enable cluster maintenance before PostgreSQL restart')
+            raise
 
         def maintenance_confirmed():
             hosts = zk.get_alive_hosts(catch_except=False)
             return bool(hosts) and all(zk.get_host_maintenance_status(host) == 'enable' for host in {hostname, *hosts})
+
+        def disable_maintenance():
+            try:
+                if zk.write_maintenance_status('disable'):
+                    return True
+                logging.error('Could not disable cluster maintenance')
+            except ZookeeperException:
+                logging.exception('Could not disable cluster maintenance')
+            return False
 
         def postgres_ready():
             try:
@@ -148,7 +161,15 @@ def pg_restart(opts, conf):
             if not helpers.await_for(maintenance_confirmed, opts.timeout, 'maintenance confirmation'):
                 raise RuntimeError('Cluster did not confirm maintenance mode')
         except (Exception, KeyboardInterrupt):
-            zk.write_maintenance_status('disable')
+            logging.error('Could not confirm cluster maintenance before PostgreSQL restart')
+            disable_maintenance()
+            raise
+
+        try:
+            db.checkpoint()
+        except (Exception, KeyboardInterrupt):
+            logging.error('Could not complete PostgreSQL checkpoint before restart')
+            disable_maintenance()
             raise
 
         if zk.get_maintenance_status() != 'enable':
@@ -164,7 +185,8 @@ def pg_restart(opts, conf):
             logging.warning('Leaving cluster maintenance enabled after an unconfirmed restart')
             raise
 
-        zk.write_maintenance_status('disable')
+        if not disable_maintenance():
+            raise RuntimeError('PostgreSQL restarted but cluster maintenance could not be disabled')
 
 
 def initzk(opts, conf):
@@ -417,12 +439,13 @@ def parse_args():
     )
     maintenance_arg.set_defaults(action=maintenance)
 
-    pg_restart_arg = subarg.add_parser('pg-restart', help='restart local PostgreSQL in cluster maintenance mode')
-    pg_restart_arg.add_argument(
+    restart_arg = subarg.add_parser('restart', help='restart local PostgreSQL in cluster maintenance mode')
+    restart_arg.add_argument('service', choices=('postgresql', 'pg'), help='local PostgreSQL service')
+    restart_arg.add_argument(
         '-t', '--timeout', type=int, default=5 * 60,
         help='seconds for each wait and any %%t in pg_stop or pg_start (default: 300)',
     )
-    pg_restart_arg.set_defaults(action=pg_restart)
+    restart_arg.set_defaults(action=pg_restart)
 
     # Info command
     info_arg = subarg.add_parser('info', help='info about cluster')
