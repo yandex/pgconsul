@@ -82,9 +82,6 @@ class Failover:
             logging.debug('Waiting for primary %s unavailability timeout: %.1f of %.1f seconds elapsed', primary, elapsed, self.config.primary_unavailability_timeout)
             return
         logging.debug('Primary %s has been unavailable for %.1f seconds; checking failover conditions', primary, elapsed)
-        if self.zk.is_host_alive(primary):
-            logging.debug('Skipping failover: primary %s still holds its alive lock', primary)
-            return
         timeline = state.possible_write_configurations[-1].timeline
         failed_checks = set()
         now = time.time()

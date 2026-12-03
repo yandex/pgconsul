@@ -19,7 +19,6 @@ def make_failover(reports):
     zk = MagicMock(spec=Zookeeper)
     zk.FAILOVER_MANAGER_LOCK_PATH = 'failover_manager'
     zk.get_last_primary_availability_time.return_value = 0.0
-    zk.is_host_alive.return_value = False
     zk.get_host_primary_ro_healthcheck.side_effect = reports.get
     zk.write_host_primary_ro_healthcheck.side_effect = lambda host, report: reports.__setitem__(host, report) or True
     zk.try_acquire_lock.return_value = True
@@ -36,6 +35,7 @@ def test_read_quorum_of_failed_healthchecks_can_start_failover():
     state = replace(ClusterState.initial('p', 1, {'p', 'a', 'b', 'c'}), version=1)
     reports = {'b': failed_report(state, time.time())}
     failover, _, zk = make_failover(reports)
+    zk.is_host_alive.return_value = True
 
     failover.tick(state, DbState(role='replica'), 'a')
 
