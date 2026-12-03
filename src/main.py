@@ -1520,7 +1520,7 @@ class Pgconsul:
         return True
 
     def _check_primary_ro_health(self, primary: str | None) -> bool:
-        if primary != getattr(self, '_primary_healthcheck_host', None):
+        if primary != self._primary_healthcheck_host:
             self._primary_healthcheck_host = primary
             self._primary_unreachable_since = None
         if primary is None:
@@ -1546,7 +1546,7 @@ class Pgconsul:
         if not self._check_last_failover_timeout():
             return False
 
-        if not self._check_primary_ro_health(getattr(self, '_primary_healthcheck_host', None) or self.db.get_primary_fqdn()):
+        if not self._check_primary_ro_health(self._primary_healthcheck_host or self.db.get_primary_fqdn()):
             logging.warning(
                 'According to ZK primary has died but it is still accessible through libpq. Not doing anything.'
             )
