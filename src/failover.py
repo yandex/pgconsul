@@ -20,6 +20,7 @@ class Failover:
         self.zk = zk
         self.config = config
         self.timings = timings
+        self._logged_start_block: tuple[str, str] | None = None
 
     @staticmethod
     def electorate(state: ClusterState) -> set[str]:
@@ -44,44 +45,72 @@ class Failover:
     def _maybe_start(self, state: ClusterState, hostname: str) -> None:
         primary = state.desired_primary
         if primary is None or hostname not in self.electorate(state) or time.time() < state.next_failover_after:
-            return
-        if len({configuration.timeline for configuration in state.possible_write_configurations}) != 1:
-            logging.error('Automatic failover v1 cannot handle multiple input timelines')
-            return
-        if any(configuration.primary != primary for configuration in state.possible_write_configurations):
-            logging.error('Automatic failover v1 requires one previous primary')
-            return
-        if state.operation.kind not in ('idle', 'durability_transition', 'switchover'):
-            return
-        if state.operation.kind == 'switchover' and state.operation.phase != 'tuning_ssn':
+            self._logged_start_block = None
             return
         last_seen = self.zk.get_last_primary_availability_time()
-        if last_seen is None or time.time() - last_seen < self.config.primary_unavailability_timeout:
+        if last_seen is None:
+            logging.debug('Cannot evaluate failover: last primary availability time is missing')
+            self._logged_start_block = None
             return
-        if self.zk.is_host_alive(primary) or not self.db.is_host_unreachable(primary, check_primary=False):
+        elapsed = time.time() - last_seen
+        if elapsed < self.config.primary_unavailability_timeout:
+            logging.debug('Waiting for primary %s unavailability timeout: %.1f of %.1f seconds elapsed', primary, elapsed, self.config.primary_unavailability_timeout)
+            self._logged_start_block = None
             return
+        logging.debug('Primary %s has been unavailable for %.1f seconds; checking failover conditions', primary, elapsed)
+        if self.zk.is_host_alive(primary):
+            logging.debug('Skipping failover: primary %s still holds its alive lock', primary)
+            self._logged_start_block = None
+            return
+        if not self.db.is_host_unreachable(primary, check_primary=False):
+            logging.debug('Skipping failover: primary %s is reachable over PostgreSQL', primary)
+            self._logged_start_block = None
+            return
+        logging.debug('Primary %s has no alive lock and is unreachable over PostgreSQL', primary)
+        timelines = {configuration.timeline for configuration in state.possible_write_configurations}
+        if len(timelines) != 1:
+            self._log_start_block(state, 'Automatic failover v1 cannot handle multiple input timelines')
+            return
+        if any(configuration.primary != primary for configuration in state.possible_write_configurations):
+            self._log_start_block(state, 'Automatic failover v1 requires one previous primary')
+            return
+        logging.debug('Failover v1 input is eligible: primary %s, timeline %s', primary, next(iter(timelines)))
+        self._logged_start_block = None
         if not self.zk.try_acquire_lock(self.zk.FAILOVER_MANAGER_LOCK_PATH):
+            logging.debug('Failover manager lock is held by another host')
             return
+        logging.debug('Acquired failover manager lock; checking cluster state revision')
         fresh = self.zk.get_cluster_state()
         if fresh is None or fresh.state_id != state.state_id:
+            logging.debug('Cluster state changed before failover voting: expected %s, got %s', state.state_id, fresh.state_id if fresh else None)
             return
         electorate = sorted(self.electorate(state))
         operation = Operation(
-            'failover', 'voting', previous_primary=primary, source_operation=state.operation,
+            'failover', 'voting', previous_primary=primary,
             electorate=tuple(electorate), deadline=time.time() + self.config.election_timeout,
+            request_id=state.operation.request_id if state.operation.kind == 'switchover' else '',
         )
         cooldown = operation.deadline + self.config.min_failover_timeout
         if self.zk.cas_cluster_state(fresh, fresh.evolve(operation=operation, next_failover_after=cooldown)):
+            logging.warning('Started failover voting for primary %s with electorate %s', primary, electorate)
             self.timings.start('downtime', ts=last_seen)
             self.timings.start('failover', ts=last_seen)
-            self._fail_switchover_request(operation)
+            if not self._fail_switchover_request(operation):
+                logging.debug('Switchover request status was not updated; failover coordinator will retry')
             if state.operation.kind == 'switchover':
                 self.timings.stop('switchover', track_as='switchover_failure')
+        else:
+            logging.debug('Cluster state CAS failed while starting failover voting')
+
+    def _log_start_block(self, state: ClusterState, reason: str) -> None:
+        marker = (state.state_id, reason)
+        if marker != self._logged_start_block:
+            logging.error('%s', reason)
+            self._logged_start_block = marker
 
     def _fail_switchover_request(self, operation: Operation) -> bool:
-        source = operation.source_operation
-        request_id = source.request_id if source is not None and source.kind == 'switchover' else None
-        if request_id is None:
+        request_id = operation.request_id
+        if not request_id:
             return True
         request = self.zk.get_switchover_request()
         if not request or request[0].get('request_id') != request_id:
@@ -148,8 +177,10 @@ class Failover:
             ))
             logging.warning('Selected failover winner %s from timeline %s at LSN %s', winner, source.timeline, votes[winner]['lsn'])
             return
-        if time.time() >= fresh.operation.deadline and fresh.operation.source_operation is not None:
-            if self.zk.cas_cluster_state(fresh, fresh.evolve(operation=fresh.operation.source_operation)):
+        if time.time() >= fresh.operation.deadline:
+            fallback = Operation('idle') if len(fresh.possible_write_configurations) == 1 else Operation('durability_transition', 'in_progress')
+            if self.zk.cas_cluster_state(fresh, fresh.evolve(operation=fallback)):
+                logging.warning('Failover voting timed out; returned to %s', fallback.kind)
                 self.timings.stop('failover', track_as='failover_failure')
                 self.zk.release_if_hold(self.zk.FAILOVER_MANAGER_LOCK_PATH)
 

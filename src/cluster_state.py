@@ -41,7 +41,6 @@ class Operation:
     kind: str
     phase: str | None = None
     previous_primary: str = ''
-    source_operation: 'Operation | None' = None
     electorate: tuple[str, ...] = ()
     deadline: float = 0.0
     request_id: str = ''
@@ -54,13 +53,12 @@ class Operation:
         kind = data['type']
         phase = data.get('phase')
         if kind == 'failover':
-            if phase == 'voting' and not all(key in data for key in ('previous_primary', 'source_operation', 'electorate', 'deadline')):
+            if phase == 'voting' and not all(key in data for key in ('previous_primary', 'electorate', 'deadline')):
                 raise ValueError('Incomplete failover vote')
-            source = data.get('source_operation')
             return cls(
                 kind, phase, previous_primary=data.get('previous_primary', ''),
-                source_operation=cls.from_dict(source) if source is not None else None,
                 electorate=tuple(data.get('electorate', ())), deadline=float(data.get('deadline', 0.0)),
+                request_id=data.get('request_id', ''),
             )
         if kind == 'switchover':
             if not all(key in data for key in ('request_id', 'source', 'target', 'original_members', 'deadline')):
@@ -76,8 +74,7 @@ class Operation:
         if self.kind == 'failover':
             data.update(
                 previous_primary=self.previous_primary,
-                source_operation=self.source_operation.to_dict() if self.source_operation else None,
-                electorate=list(self.electorate), deadline=self.deadline,
+                electorate=list(self.electorate), deadline=self.deadline, request_id=self.request_id,
             )
         elif self.kind == 'switchover':
             data.update(
@@ -126,7 +123,7 @@ class ClusterState:
                 raise ValueError('Invalid failover phase')
             if phase == 'promoting' and len(self.possible_write_configurations) < 2:
                 raise ValueError('Failover target is missing its source')
-            if not self.operation.previous_primary or self.operation.source_operation is None:
+            if not self.operation.previous_primary:
                 raise ValueError('Incomplete failover vote')
         elif kind == 'switchover':
             if phase == 'promoting' and self.possible_write_configurations[-1].primary != self.desired_primary:
