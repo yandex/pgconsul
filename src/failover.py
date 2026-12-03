@@ -214,6 +214,7 @@ class Failover:
             if self.db.get_fresh_ssn() != expected_ssn:
                 self.db.change_replication_type(expected_ssn)
                 return
+            # Catch a reset-all that revoked this promotion since the iteration's state snapshot.
             fresh = self.zk.get_cluster_state()
             if fresh is None or fresh.state_id != state.state_id:
                 return
