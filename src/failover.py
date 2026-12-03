@@ -10,7 +10,7 @@ from .cluster_state import ClusterState, Operation, WriteConfiguration
 from .durability import ssn_for
 from .pg import Postgres
 from .timings import TimingTracker
-from .types import DbState, PrimaryROHealthcheck
+from .types import DbState, FailoverParticipant, FailoverVote, PrimaryROHealthcheck
 from .zk import Zookeeper
 
 
@@ -136,17 +136,17 @@ class Failover:
         if not request_id:
             return True
         request = self.zk.get_switchover_request()
-        if not request or request[0].get('request_id') != request_id:
+        if not request or request[0].request_id != request_id:
             return False
-        if request[0].get('status') in ('failed', 'done'):
+        if request[0].status in ('failed', 'done'):
             return True
-        return self.zk.set_switchover_request(dict(request[0], status='failed'), request[1])
+        return self.zk.set_switchover_request(replace(request[0], status='failed'), request[1])
 
     def _vote(self, state: ClusterState, db_state: DbState, hostname: str) -> None:
         if hostname not in state.operation.electorate or db_state.role != 'replica':
             return
         old_vote = self.zk.get_failover_vote(hostname)
-        if old_vote and old_vote.get('state_id') == state.state_id and old_vote.get('valid') is True:
+        if old_vote and old_vote.state_id == state.state_id and old_vote.valid:
             return
         try:
             self.db.disable_archive_restore_for_vote(self.config.archive_restore_disable_timeout)
@@ -155,23 +155,20 @@ class Failover:
             timeline, lsn = self.db.lwaldump_with_timeline()
             expected_timeline = state.possible_write_configurations[0].timeline
             if timeline != expected_timeline:
-                vote = {'state_id': state.state_id, 'valid': False, 'timeline': timeline}
+                vote = FailoverVote(state.state_id, False, timeline=timeline)
             else:
-                vote = {
-                    'state_id': state.state_id, 'valid': True, 'timeline': timeline, 'lsn': lsn,
-                    'next_timeline': self.db.get_next_local_timeline(timeline),
-                }
+                vote = FailoverVote(state.state_id, True, timeline, lsn, self.db.get_next_local_timeline(timeline))
             self.zk.write_failover_vote(vote)
         except Exception:
             logging.exception('Could not measure durable WAL for failover vote')
-            self.zk.write_failover_vote({'state_id': state.state_id, 'valid': False})
+            self.zk.write_failover_vote(FailoverVote(state.state_id, False))
 
-    def _valid_votes(self, state: ClusterState) -> dict[str, dict]:
-        result = {}
+    def _valid_votes(self, state: ClusterState) -> dict[str, FailoverVote]:
+        result: dict[str, FailoverVote] = {}
         timeline = state.possible_write_configurations[0].timeline
         for host in state.operation.electorate:
             vote = self.zk.get_failover_vote(host)
-            if vote and vote.get('state_id') == state.state_id and vote.get('valid') is True and vote.get('timeline') == timeline:
+            if vote and vote.state_id == state.state_id and vote.valid and vote.timeline == timeline:
                 result[host] = vote
         return result
 
@@ -191,15 +188,15 @@ class Failover:
                 all_read_quorums_reached = False
                 break
         if all_read_quorums_reached:
-            winner = max(votes, key=lambda host: (votes[host]['lsn'], host))
+            winner = max(votes, key=lambda host: (votes[host].lsn, host))
             source = fresh.possible_write_configurations[-1]
-            target = WriteConfiguration(votes[winner]['next_timeline'], winner, tuple(sorted(votes)))
+            target = WriteConfiguration(votes[winner].next_timeline, winner, tuple(sorted(votes)))
             operation = replace(fresh.operation, phase='promoting')
             self.zk.cas_cluster_state(fresh, fresh.evolve(
                 desired_primary=winner, operation=operation,
                 possible_write_configurations=(*fresh.possible_write_configurations, target),
             ))
-            logging.warning('Selected failover winner %s from timeline %s at LSN %s', winner, source.timeline, votes[winner]['lsn'])
+            logging.warning('Selected failover winner %s from timeline %s at LSN %s', winner, source.timeline, votes[winner].lsn)
             return
         if time.time() >= fresh.operation.deadline:
             fallback = Operation('idle') if len(fresh.possible_write_configurations) == 1 else Operation('durability_transition', 'in_progress')
@@ -228,10 +225,10 @@ class Failover:
             self.db.pgpooler('stop')
             return
         if actual_timeline != target.timeline:
-            self.zk.write_failover_participant({'state_id': state.state_id, 'promoted': True, 'timeline': actual_timeline})
+            self.zk.write_failover_participant(FailoverParticipant(state.state_id, actual_timeline))
             return
         if self.db.write_durability_barrier(state.state_id):
-            self.zk.write_failover_participant({'state_id': state.state_id, 'promoted': True, 'timeline': actual_timeline, 'barrier': True})
+            self.zk.write_failover_participant(FailoverParticipant(state.state_id, actual_timeline, barrier=True))
 
     def _coordinate_promotion(self, state: ClusterState) -> None:
         if not self.zk.try_acquire_lock(self.zk.FAILOVER_MANAGER_LOCK_PATH):
@@ -243,13 +240,13 @@ class Failover:
             return
         target = fresh.possible_write_configurations[-1]
         result = self.zk.get_failover_participant(target.primary)
-        if not result or result.get('state_id') != fresh.state_id or not result.get('promoted'):
+        if not result or result.state_id != fresh.state_id:
             return
-        if result['timeline'] != target.timeline:
-            actual = WriteConfiguration(result['timeline'], target.primary, target.members)
+        if result.timeline != target.timeline:
+            actual = WriteConfiguration(result.timeline, target.primary, target.members)
             self.zk.cas_cluster_state(fresh, fresh.evolve(possible_write_configurations=(*fresh.possible_write_configurations[:-1], actual)))
             return
-        if result.get('barrier'):
+        if result.barrier:
             if self.zk.cas_cluster_state(fresh, fresh.evolve(
                 operation=Operation('idle'), possible_write_configurations=(target,), next_failover_after=0.0,
             )):

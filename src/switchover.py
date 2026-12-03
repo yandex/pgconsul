@@ -11,7 +11,7 @@ from .cluster_state import ClusterState, Operation, WriteConfiguration
 from .durability import ssn_for
 from .pg import Postgres
 from .timings import TimingTracker
-from .types import DbState
+from .types import DbState, SwitchoverRequest
 from .zk import Zookeeper
 
 
@@ -40,20 +40,20 @@ class Switchover:
         if request is None:
             return False
         value, version = request
-        if value.get('request_id') != request_id:
+        if value.request_id != request_id:
             return False
-        if value.get('status') == status:
+        if value.status == status:
             return True
-        if value.get('status') in ('done', 'failed'):
+        if value.status in ('done', 'failed'):
             return False
-        return self.zk.set_switchover_request(dict(value, status=status), version)
+        return self.zk.set_switchover_request(replace(value, status=status), version)
 
     def _maybe_start(self, state: ClusterState, db_state: DbState) -> None:
         request = self.zk.get_switchover_request()
         if request is None:
             return
         value, _ = request
-        if value.get('status') != 'requested' or value.get('source_primary') not in (None, state.desired_primary):
+        if value.status != 'requested' or value.source_primary not in (None, state.desired_primary):
             return
         source = state.possible_write_configurations[0]
         connected = {
@@ -63,7 +63,7 @@ class Switchover:
                 for row in db_state.replics_info or []
             )
         }
-        requested = value.get('target_primary')
+        requested = value.target_primary
         if requested is not None:
             if requested not in connected:
                 return
@@ -73,19 +73,19 @@ class Switchover:
         else:
             return
         operation = Operation(
-            'switchover', 'tuning_ssn', request_id=value['request_id'], source=source.primary,
+            'switchover', 'tuning_ssn', request_id=value.request_id, source=source.primary,
             target=target, original_members=source.members,
-            deadline=time.time() + float(value.get('timeout') or self.config.switchover_rollback_timeout),
+            deadline=time.time() + (value.timeout or self.config.switchover_rollback_timeout),
         )
         if self.zk.cas_cluster_state(state, state.evolve(operation=operation)):
             self.timings.start('switchover')
-            self._set_request_status(value['request_id'], 'in_progress')
+            self._set_request_status(value.request_id, 'in_progress')
 
     def _tune(self, state: ClusterState) -> None:
         operation = state.operation
         self._set_request_status(operation.request_id, 'in_progress')
         request = self.zk.get_switchover_request()
-        request_failed = bool(request and request[0].get('request_id') == operation.request_id and request[0].get('status') == 'failed')
+        request_failed = bool(request and request[0].request_id == operation.request_id and request[0].status == 'failed')
         if request_failed or time.time() >= operation.deadline:
             self._set_request_status(operation.request_id, 'failed')
             if len(state.possible_write_configurations) == 1:
@@ -197,12 +197,9 @@ class Switchover:
 
 def create_switchover_request(zk: Zookeeper, source: str | None, target: str | None, timeout: float) -> str | None:
     request_id = str(uuid4())
-    data = {
-        'request_id': request_id, 'status': 'requested', 'timeout': timeout,
-        'source_primary': source, 'target_primary': target,
-    }
+    request = SwitchoverRequest(request_id, 'requested', timeout, source, target)
     current = zk.get_switchover_request()
-    if current and current[0].get('status') not in ('done', 'failed'):
+    if current and current[0].status not in ('done', 'failed'):
         return None
     version = current[1] if current else None
-    return request_id if zk.set_switchover_request(data, version) else None
+    return request_id if zk.set_switchover_request(request, version) else None

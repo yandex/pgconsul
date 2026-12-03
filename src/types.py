@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields
-from math import isfinite
 from typing import Any, Mapping, TypeVar
 
 Record = TypeVar('Record', bound='SparseRecord')
@@ -115,16 +114,6 @@ class PrimaryROHealthcheck:
     unreachable_since: float | None
     checked_at: float
 
-    def __post_init__(self) -> None:
-        if (
-            not isinstance(self.state_id, str) or not isinstance(self.primary, str)
-            or type(self.timeline) is not int or type(self.checked_at) not in (int, float)
-            or (self.unreachable_since is not None and type(self.unreachable_since) not in (int, float))
-            or not isfinite(self.checked_at)
-            or (self.unreachable_since is not None and (not isfinite(self.unreachable_since) or self.unreachable_since > self.checked_at))
-        ):
-            raise ValueError('Invalid primary RO healthcheck')
-
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> PrimaryROHealthcheck:
         return cls(
@@ -137,6 +126,64 @@ class PrimaryROHealthcheck:
             'state_id': self.state_id, 'primary': self.primary, 'timeline': self.timeline,
             'unreachable_since': self.unreachable_since, 'checked_at': self.checked_at,
         }
+
+
+@dataclass(frozen=True)
+class SwitchoverRequest:
+    request_id: str
+    status: str
+    timeout: float
+    source_primary: str | None
+    target_primary: str | None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> SwitchoverRequest:
+        return cls(
+            request_id=data['request_id'], status=data['status'], timeout=data['timeout'],
+            source_primary=data['source_primary'], target_primary=data['target_primary'],
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            'request_id': self.request_id, 'status': self.status, 'timeout': self.timeout,
+            'source_primary': self.source_primary, 'target_primary': self.target_primary,
+        }
+
+
+@dataclass(frozen=True)
+class FailoverVote:
+    state_id: str
+    valid: bool
+    timeline: int = 0
+    lsn: int = 0
+    next_timeline: int = 0
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> FailoverVote:
+        return cls(
+            state_id=data['state_id'], valid=data['valid'], timeline=data['timeline'],
+            lsn=data['lsn'], next_timeline=data['next_timeline'],
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            'state_id': self.state_id, 'valid': self.valid, 'timeline': self.timeline,
+            'lsn': self.lsn, 'next_timeline': self.next_timeline,
+        }
+
+
+@dataclass(frozen=True)
+class FailoverParticipant:
+    state_id: str
+    timeline: int
+    barrier: bool = False
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> FailoverParticipant:
+        return cls(state_id=data['state_id'], timeline=data['timeline'], barrier=data['barrier'])
+
+    def to_dict(self) -> dict[str, Any]:
+        return {'state_id': self.state_id, 'timeline': self.timeline, 'barrier': self.barrier}
 
 
 @dataclass

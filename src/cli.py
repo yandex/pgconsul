@@ -183,10 +183,10 @@ def switchover(opts, conf):
         deadline = time.monotonic() + opts.timeout + 5
         while time.monotonic() < deadline:
             request = zk.get_switchover_request()
-            if request is None or request[0].get('request_id') != request_id:
+            if request is None or request[0].request_id != request_id:
                 logging.error('Switchover request was replaced')
                 sys.exit(2)
-            status = request[0].get('status')
+            status = request[0].status
             current = zk.get_cluster_state()
             if status == 'failed' and (
                 current is None or current.operation.kind != 'switchover' or current.operation.request_id != request_id

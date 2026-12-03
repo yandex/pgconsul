@@ -8,6 +8,7 @@ import pytest
 from src.zk import Zookeeper, ZookeeperConfig
 from src.zk_client import ZkNoNodeError
 from src.cluster_state import ClusterState
+from src.types import SwitchoverRequest
 from src import helpers
 
 with patch('src.read_config', create=True), patch('src.init_logging', create=True):
@@ -76,5 +77,8 @@ def test_cli_switchover_is_noninteractive_with_dataclass_plan(cluster, monkeypat
     confirm.assert_not_called()
     assert json.loads(cluster.records['switchover_request'])['target_primary'] == 'replica'
     assert json.loads(cluster.records['switchover_request'])['source_primary'] == 'leader'
+    request, _ = cluster.zk.get_switchover_request()
+    assert isinstance(request, SwitchoverRequest)
+    assert request.status == 'requested'
     assert 'Switchover request' in caplog.text
     assert ('The -y/--yes option is deprecated' in caplog.text) is deprecated_yes

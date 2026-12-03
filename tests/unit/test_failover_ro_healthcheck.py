@@ -9,7 +9,7 @@ from src.cluster_state import ClusterState, Operation, WriteConfiguration
 from src.failover import Failover
 from src.pg import Postgres
 from src.timings import TimingTracker
-from src.types import DbState, PrimaryROHealthcheck
+from src.types import DbState, FailoverVote, PrimaryROHealthcheck
 from src.zk import Zookeeper
 
 
@@ -93,7 +93,7 @@ def test_voting_does_not_repeat_primary_healthcheck():
         operation=Operation('failover', 'voting', previous_primary='p', electorate=('a', 'b', 'c'), deadline=0),
         version=1,
     )
-    zk.get_failover_vote.return_value = {'state_id': state.state_id, 'valid': True}
+    zk.get_failover_vote.return_value = FailoverVote(state.state_id, True, 1, 0, 2)
     zk.try_acquire_lock.return_value = False
 
     failover.tick(state, DbState(role='replica'), 'a')

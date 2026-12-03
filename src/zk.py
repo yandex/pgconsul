@@ -11,7 +11,11 @@ from dataclasses import dataclass
 
 from . import helpers
 from .cluster_state import ClusterState
-from .types import MaintenanceState, PrimaryROHealthcheck, SsnInfo, ReplicaInfo, ReplicaInfos, SwitchoverPrimaryInfo, WalReceiverInfo, ZkState
+from .types import (
+    FailoverParticipant, FailoverVote, MaintenanceState, PrimaryROHealthcheck,
+    ReplicaInfo, ReplicaInfos, SsnInfo, SwitchoverPrimaryInfo, SwitchoverRequest,
+    WalReceiverInfo, ZkState,
+)
 from .zk_client import (
     LockHandle,
     ZkClient,
@@ -287,22 +291,17 @@ class Zookeeper(object):
         except ZkClientError as e:
             raise ZookeeperException(e) from e
 
-    def get_switchover_request(self) -> tuple[dict, int] | None:
+    def get_switchover_request(self) -> tuple[SwitchoverRequest, int] | None:
         try:
             value, version = self._zk_client.get_with_version(self.SWITCHOVER_REQUEST_PATH)
-            data = json.loads(value)
-            if not isinstance(data, dict):
-                raise ValueError('Switchover request must be a JSON object')
-            return data, version
+            return SwitchoverRequest.from_dict(json.loads(value)), version
         except ZkNoNodeError:
             return None
-        except (ValueError, TypeError) as e:
-            raise ZookeeperException('Invalid switchover request') from e
         except ZkClientError as e:
             raise ZookeeperException(e) from e
 
-    def set_switchover_request(self, data: dict, version: int | None) -> bool:
-        value = json.dumps(data, sort_keys=True)
+    def set_switchover_request(self, request: SwitchoverRequest, version: int | None) -> bool:
+        value = json.dumps(request.to_dict(), sort_keys=True)
         try:
             if version is None:
                 return self._zk_client.create_if_absent(self.SWITCHOVER_REQUEST_PATH, value)
@@ -310,17 +309,19 @@ class Zookeeper(object):
         except ZkClientError as e:
             raise ZookeeperException(e) from e
 
-    def get_failover_vote(self, hostname: str) -> dict | None:
-        return self.get(self.FAILOVER_VOTE_PATH % hostname, preproc=json.loads)
+    def get_failover_vote(self, hostname: str) -> FailoverVote | None:
+        data = self.get(self.FAILOVER_VOTE_PATH % hostname, preproc=json.loads)
+        return None if data is None else FailoverVote.from_dict(data)
 
-    def write_failover_vote(self, data: dict) -> bool:
-        return self.write(self._get_failover_vote_path(), data, preproc=json.dumps, need_lock=False)
+    def write_failover_vote(self, vote: FailoverVote) -> bool:
+        return self.write(self._get_failover_vote_path(), vote.to_dict(), preproc=json.dumps, need_lock=False)
 
-    def get_failover_participant(self, hostname: str) -> dict | None:
-        return self.get(self.FAILOVER_PARTICIPANT_PATH % hostname, preproc=json.loads)
+    def get_failover_participant(self, hostname: str) -> FailoverParticipant | None:
+        data = self.get(self.FAILOVER_PARTICIPANT_PATH % hostname, preproc=json.loads)
+        return None if data is None else FailoverParticipant.from_dict(data)
 
-    def write_failover_participant(self, data: dict) -> bool:
-        return self.write(self.FAILOVER_PARTICIPANT_PATH % helpers.get_hostname(), data, preproc=json.dumps, need_lock=False)
+    def write_failover_participant(self, status: FailoverParticipant) -> bool:
+        return self.write(self.FAILOVER_PARTICIPANT_PATH % helpers.get_hostname(), status.to_dict(), preproc=json.dumps, need_lock=False)
 
     @helpers.return_none_on_error
     def noexcept_get(self, key, preproc=None):
@@ -633,13 +634,7 @@ class Zookeeper(object):
     def get_host_primary_ro_healthcheck(self, hostname: str) -> PrimaryROHealthcheck | None:
         path = helpers.get_host_path(self.HOST_PRIMARY_RO_HEALTHCHECK_PATH, hostname)
         data = self.get(path, preproc=json.loads)
-        if data is None:
-            return None
-        try:
-            return PrimaryROHealthcheck.from_dict(data)
-        except (KeyError, TypeError, ValueError, OverflowError):
-            logging.warning('Invalid primary RO healthcheck report from %s', hostname)
-            return None
+        return None if data is None else PrimaryROHealthcheck.from_dict(data)
 
     def write_host_primary_ro_healthcheck(self, hostname: str, report: PrimaryROHealthcheck) -> bool:
         path = helpers.get_host_path(self.HOST_PRIMARY_RO_HEALTHCHECK_PATH, hostname)
