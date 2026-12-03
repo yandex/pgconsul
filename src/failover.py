@@ -187,7 +187,13 @@ class Failover:
         if not self._fail_switchover_request(fresh.operation):
             return
         votes = self._valid_votes(fresh)
-        if all(len(set(configuration.replicas) & votes.keys()) >= configuration.read_quorum for configuration in fresh.possible_write_configurations):
+        all_read_quorums_reached = True
+        for configuration in fresh.possible_write_configurations:
+            voted_replicas = [replica for replica in configuration.replicas if replica in votes]
+            if len(voted_replicas) < configuration.read_quorum:
+                all_read_quorums_reached = False
+                break
+        if all_read_quorums_reached:
             winner = max(votes, key=lambda host: (votes[host]['lsn'], host))
             source = fresh.possible_write_configurations[-1]
             target = WriteConfiguration(votes[winner]['next_timeline'], winner, tuple(sorted(votes)))
