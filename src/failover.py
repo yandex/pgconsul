@@ -149,10 +149,8 @@ class Failover:
         request = self.zk.get_switchover_request()
         if not request or request[0].get('request_id') != request_id:
             return False
-        if request[0].get('status') == 'failed':
+        if request[0].get('status') in ('failed', 'done'):
             return True
-        if request[0].get('status') == 'done':
-            return False
         return self.zk.set_switchover_request(dict(request[0], status='failed'), request[1])
 
     def _vote(self, state: ClusterState, db_state: DbState, hostname: str) -> None:
