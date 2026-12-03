@@ -43,7 +43,9 @@ class DurabilityManager:
 
         additions = sorted((leases & streaming) - members)
         if additions:
-            return tuple(sorted(members | {additions[0]}))
+            new_member = additions[0]
+            members.add(new_member)
+            return tuple(sorted(members))
 
         removed = {
             host for host in members - {primary}
