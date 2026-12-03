@@ -119,6 +119,8 @@ class Pgconsul:
         self._is_single_node: bool | None = False
         self.notifier = sdnotify.Notifier()
         self._master_lost_ts: float|None = None
+        self._primary_healthcheck_host: str | None = None
+        self._primary_unreachable_since: float | None = None
         self._debug_counters: dict[str, int] = {}
         self.last_zk_host_stat_write: float = 0
         self._replication_manager = replication_manager
@@ -343,6 +345,9 @@ class Pgconsul:
             logging.debug(format_db_state_for_log(db_state))
 
         zk_state = self._snapshot_zookeeper_state(role, db_state)
+        if role != 'replica' or zk_state is None or not zk_state.alive:
+            self._primary_healthcheck_host = None
+            self._primary_unreachable_since = None
         if zk_state is None:
             self.finish_iteration(timer)
             return
@@ -964,6 +969,8 @@ class Pgconsul:
             logging.error("HA replica shouldn't exist inside a single node cluster")
             return None
 
+        self._check_primary_ro_health(holder or db_state.primary_fqdn)
+
         replics_info = zk_state.replics_info
         streaming = False
         for i in replics_info or []:
@@ -1512,6 +1519,20 @@ class Pgconsul:
             return False
         return True
 
+    def _check_primary_ro_health(self, primary: str | None) -> bool:
+        if primary != getattr(self, '_primary_healthcheck_host', None):
+            self._primary_healthcheck_host = primary
+            self._primary_unreachable_since = None
+        if primary is None:
+            return False
+        unreachable = self.db.is_host_unreachable(primary, check_primary=False)
+        if unreachable:
+            if self._primary_unreachable_since is None:
+                self._primary_unreachable_since = time.monotonic()
+        else:
+            self._primary_unreachable_since = None
+        return unreachable
+
     def _can_do_failover(self, switchover_in_progress=False):
         autofailover = self.config.autofailover
 
@@ -1525,10 +1546,15 @@ class Pgconsul:
         if not self._check_last_failover_timeout():
             return False
 
-        if not self.db.is_host_unreachable(check_primary=False):
+        if not self._check_primary_ro_health(getattr(self, '_primary_healthcheck_host', None) or self.db.get_primary_fqdn()):
             logging.warning(
                 'According to ZK primary has died but it is still accessible through libpq. Not doing anything.'
             )
+            return False
+
+        unreachable_for = time.monotonic() - self._primary_unreachable_since if self._primary_unreachable_since is not None else 0.0
+        if unreachable_for < self.config.primary_unavailability_timeout:
+            logging.info('Primary RO health check has been red for %.1f of %.1f seconds; waiting.', unreachable_for, self.config.primary_unavailability_timeout)
             return False
 
         if not self._check_primary_unavailability_timeout():
