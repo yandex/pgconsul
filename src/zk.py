@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from . import helpers
 from .cluster_state import ClusterState
-from .types import MaintenanceState, SsnInfo, ReplicaInfo, ReplicaInfos, SwitchoverPrimaryInfo, WalReceiverInfo, ZkState
+from .types import MaintenanceState, PrimaryROHealthcheck, SsnInfo, ReplicaInfo, ReplicaInfos, SwitchoverPrimaryInfo, WalReceiverInfo, ZkState
 from .zk_client import (
     LockHandle,
     ZkClient,
@@ -630,14 +630,20 @@ class Zookeeper(object):
         data = self.get(self._get_host_wal_receiver_path(hostname), preproc=json.loads)
         return None if data is None else WalReceiverInfo.from_dict(data)
 
-    def get_host_primary_ro_healthcheck(self, hostname: str) -> dict | None:
+    def get_host_primary_ro_healthcheck(self, hostname: str) -> PrimaryROHealthcheck | None:
         path = helpers.get_host_path(self.HOST_PRIMARY_RO_HEALTHCHECK_PATH, hostname)
         data = self.get(path, preproc=json.loads)
-        return data if isinstance(data, dict) else None
+        if data is None:
+            return None
+        try:
+            return PrimaryROHealthcheck.from_dict(data)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            logging.warning('Invalid primary RO healthcheck report from %s', hostname)
+            return None
 
-    def write_host_primary_ro_healthcheck(self, hostname: str, report: dict) -> bool:
+    def write_host_primary_ro_healthcheck(self, hostname: str, report: PrimaryROHealthcheck) -> bool:
         path = helpers.get_host_path(self.HOST_PRIMARY_RO_HEALTHCHECK_PATH, hostname)
-        return self.write(path, report, preproc=json.dumps, need_lock=False)
+        return self.write(path, report.to_dict(), preproc=json.dumps, need_lock=False)
 
     # === Maintenance methods ===
 

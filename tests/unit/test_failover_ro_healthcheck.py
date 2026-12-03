@@ -9,7 +9,7 @@ from src.cluster_state import ClusterState, Operation, WriteConfiguration
 from src.failover import Failover
 from src.pg import Postgres
 from src.timings import TimingTracker
-from src.types import DbState
+from src.types import DbState, PrimaryROHealthcheck
 from src.zk import Zookeeper
 
 
@@ -29,7 +29,7 @@ def make_failover(reports):
 
 
 def failed_report(state, checked_at):
-    return {'state_id': state.state_id, 'primary': 'p', 'timeline': 1, 'unreachable_since': checked_at - 30, 'checked_at': checked_at}
+    return PrimaryROHealthcheck(state.state_id, 'p', 1, checked_at - 30, checked_at)
 
 
 def test_read_quorum_of_failed_healthchecks_can_start_failover():
@@ -43,7 +43,7 @@ def test_read_quorum_of_failed_healthchecks_can_start_failover():
     assert next_state.operation.kind == 'failover'
     assert next_state.operation.phase == 'voting'
     assert next_state.operation.electorate == ('a', 'b', 'c')
-    assert reports['a']['unreachable_since'] is not None
+    assert reports['a'].unreachable_since is not None
 
 
 def test_missing_read_quorum_does_not_start_failover():

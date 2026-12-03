@@ -10,7 +10,7 @@ from .cluster_state import ClusterState, Operation, WriteConfiguration
 from .durability import ssn_for
 from .pg import Postgres
 from .timings import TimingTracker
-from .types import DbState
+from .types import DbState, PrimaryROHealthcheck
 from .zk import Zookeeper
 
 
@@ -66,10 +66,7 @@ class Failover:
         else:
             self._ro_unreachable_since_monotonic = None
             unreachable_since = None
-        report = {
-            'state_id': state.state_id, 'primary': primary, 'timeline': timeline,
-            'unreachable_since': unreachable_since, 'checked_at': checked_at,
-        }
+        report = PrimaryROHealthcheck(state.state_id, primary, timeline, unreachable_since, checked_at)
         return self.zk.write_host_primary_ro_healthcheck(hostname, report)
 
     def _maybe_start(self, state: ClusterState, hostname: str) -> None:
@@ -94,13 +91,9 @@ class Failover:
         max_report_age = max(3 * self.config.iteration_timeout, 1.0)
         for candidate in sorted(self.electorate(state)):
             report = self.zk.get_host_primary_ro_healthcheck(candidate)
-            if not report or report.get('state_id') != state.state_id or report.get('primary') != primary or report.get('timeline') != timeline:
+            if not report or report.state_id != state.state_id or report.primary != primary or report.timeline != timeline:
                 continue
-            checked_at = report.get('checked_at')
-            unreachable_since = report.get('unreachable_since')
-            if type(checked_at) not in (int, float) or type(unreachable_since) not in (int, float):
-                continue
-            if 0 <= now - checked_at <= max_report_age and checked_at - unreachable_since >= self.config.primary_unavailability_timeout:
+            if report.unreachable_since is not None and 0 <= now - report.checked_at <= max_report_age and report.checked_at - report.unreachable_since >= self.config.primary_unavailability_timeout:
                 failed_checks.add(candidate)
         for configuration in state.possible_write_configurations:
             count = len(set(configuration.replicas) & failed_checks)

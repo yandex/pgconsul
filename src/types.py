@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields
+from math import isfinite
 from typing import Any, Mapping, TypeVar
 
 Record = TypeVar('Record', bound='SparseRecord')
@@ -104,6 +105,38 @@ class WalReceiverInfo(SparseRecord):
     last_msg_receipt_time_msec: int = 0
     conninfo: str = ''
     sender_host: str | None = None
+
+
+@dataclass(frozen=True)
+class PrimaryROHealthcheck:
+    state_id: str
+    primary: str
+    timeline: int
+    unreachable_since: float | None
+    checked_at: float
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.state_id, str) or not isinstance(self.primary, str)
+            or type(self.timeline) is not int or type(self.checked_at) not in (int, float)
+            or (self.unreachable_since is not None and type(self.unreachable_since) not in (int, float))
+            or not isfinite(self.checked_at)
+            or (self.unreachable_since is not None and (not isfinite(self.unreachable_since) or self.unreachable_since > self.checked_at))
+        ):
+            raise ValueError('Invalid primary RO healthcheck')
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> PrimaryROHealthcheck:
+        return cls(
+            state_id=data['state_id'], primary=data['primary'], timeline=data['timeline'],
+            unreachable_since=data['unreachable_since'], checked_at=data['checked_at'],
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            'state_id': self.state_id, 'primary': self.primary, 'timeline': self.timeline,
+            'unreachable_since': self.unreachable_since, 'checked_at': self.checked_at,
+        }
 
 
 @dataclass
