@@ -134,6 +134,7 @@ def step_cluster_ready(context):
         read_phase_duration=60,
         add_interval=0,
         read_interval=1.0,
+        availability_interval=1.0,
         operation_timeout=5.0,
         writers_per_node=2,
         operations_log=context.ops_log_path,
@@ -523,12 +524,14 @@ def step_stop_write_load(context):
         logger.warning("Could not copy load worker log: %s", e)
 
     # Run consistency check
-    context.replay_check_result = check_consistency(config.operations_log)
+    context.replay_check_result = check_consistency(
+        config.operations_log, availability_interval=config.availability_interval
+    )
 
     result = context.replay_check_result
     logger.info(
         "Check result: valid=%s total=%d successful=%d failed=%d "
-        "availability=%.2f%% lost=%d unexpected=%d recovered=%d",
+        "availability_1s=%.2f%% lost=%d unexpected=%d recovered=%d",
         result.valid, result.total_attempts, result.successful_adds,
         result.failed_adds, result.write_availability * 100,
         len(result.lost), len(result.unexpected), len(result.recovered),
