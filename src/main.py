@@ -1546,6 +1546,11 @@ class Pgconsul:
         if not self._check_last_failover_timeout():
             return False
 
+        if self._primary_healthcheck_host != self.db.get_primary_fqdn():
+            logging.info('Primary changed since the last RO health check; waiting for a fresh observation.')
+            self._primary_unreachable_since = None
+            return False
+
         unreachable_for = time.monotonic() - self._primary_unreachable_since if self._primary_unreachable_since is not None else 0.0
         if self._primary_unreachable_since is None or unreachable_for < self.config.primary_unavailability_timeout:
             logging.info('Primary RO health check has been red for %.1f of %.1f seconds; waiting.', unreachable_for, self.config.primary_unavailability_timeout)
