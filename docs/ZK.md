@@ -13,6 +13,9 @@ The list of replicas that held `QUORUM_MEMBER_LOCK_PATH` in the previous iterati
 * `HOST_REPLICS_INFO_PATH` = `all_hosts/%fqdn%/replics_info`
 Contains a diagnostic snapshot of `pg_stat_replication` on that host. The CLI displays the desired primary's snapshot. Cluster decisions use local PostgreSQL state; logs also report local state directly.
 
+* `HOST_PRIMARY_RO_HEALTHCHECK_PATH` = `all_hosts/%fqdn%/primary_ro_healthcheck`
+Contains the replica's latest read-only check of the desired primary, its cluster state ID, and the duration of consecutive failed checks. Failover v1 counts only fresh reports for the current state and starts when they form a read quorum for every possible write configuration.
+
 * `SWITCHOVER_STATE_PATH' = `switchover/state`
 switchover starts with the fact that the CLI or worker writes `scheduled` here.
 Later on, the old and new primary coordinate their actions in the switchover process through this entry.

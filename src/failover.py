@@ -20,6 +20,8 @@ class Failover:
         self.zk = zk
         self.config = config
         self.timings = timings
+        self._ro_healthcheck_target: tuple[str, int] | None = None
+        self._ro_unreachable_since: float | None = None
 
     @staticmethod
     def electorate(state: ClusterState) -> set[str]:
@@ -38,8 +40,36 @@ class Failover:
                     self._coordinate_promotion(state)
             return
         self.zk.release_if_hold(self.zk.FAILOVER_MANAGER_LOCK_PATH)
+        if db_state.role == 'replica' and hostname in self.electorate(state) and not self._publish_primary_ro_healthcheck(state, hostname):
+            return
         if self.config.autofailover and db_state.role == 'replica':
             self._maybe_start(state, hostname)
+
+    def _publish_primary_ro_healthcheck(self, state: ClusterState, hostname: str) -> bool:
+        primary = state.desired_primary
+        if primary is None:
+            self._ro_healthcheck_target = None
+            self._ro_unreachable_since = None
+            return True
+        timeline = state.possible_write_configurations[-1].timeline
+        target = (primary, timeline)
+        if target != self._ro_healthcheck_target:
+            self._ro_healthcheck_target = target
+            self._ro_unreachable_since = None
+        unreachable = self.db.is_host_unreachable(primary, check_primary=False)
+        checked_at = time.monotonic()
+        if unreachable:
+            if self._ro_unreachable_since is None:
+                self._ro_unreachable_since = checked_at
+            unreachable_for = checked_at - self._ro_unreachable_since
+        else:
+            self._ro_unreachable_since = None
+            unreachable_for = 0.0
+        report = {
+            'state_id': state.state_id, 'primary': primary, 'timeline': timeline,
+            'unreachable': unreachable, 'unreachable_for': unreachable_for, 'checked_at': time.time(),
+        }
+        return self.zk.write_host_primary_ro_healthcheck(hostname, report)
 
     def _maybe_start(self, state: ClusterState, hostname: str) -> None:
         primary = state.desired_primary
@@ -57,10 +87,31 @@ class Failover:
         if self.zk.is_host_alive(primary):
             logging.debug('Skipping failover: primary %s still holds its alive lock', primary)
             return
-        if not self.db.is_host_unreachable(primary, check_primary=False):
-            logging.debug('Skipping failover: primary %s is reachable over PostgreSQL', primary)
-            return
-        logging.debug('Primary %s has no alive lock and is unreachable over PostgreSQL', primary)
+        timeline = state.possible_write_configurations[-1].timeline
+        failed_checks = set()
+        now = time.time()
+        max_report_age = max(3 * self.config.iteration_timeout, 1.0)
+        for candidate in sorted(self.electorate(state)):
+            report = self.zk.get_host_primary_ro_healthcheck(candidate)
+            if not report or report.get('state_id') != state.state_id or report.get('primary') != primary or report.get('timeline') != timeline:
+                continue
+            duration = report.get('unreachable_for')
+            checked_at = report.get('checked_at')
+            if (
+                report.get('unreachable') is True
+                and type(duration) in (int, float) and duration >= self.config.primary_unavailability_timeout
+                and type(checked_at) in (int, float) and 0 <= now - checked_at <= max_report_age
+            ):
+                failed_checks.add(candidate)
+        for configuration in state.possible_write_configurations:
+            count = len(set(configuration.replicas) & failed_checks)
+            if count < configuration.read_quorum:
+                logging.debug(
+                    'Waiting for primary %s RO healthcheck read quorum on timeline %s: %s of %s candidates',
+                    primary, configuration.timeline, count, configuration.read_quorum,
+                )
+                return
+        logging.debug('RO healthcheck read quorum reports primary %s unreachable for at least %.1f seconds in every write configuration', primary, self.config.primary_unavailability_timeout)
         timelines = {configuration.timeline for configuration in state.possible_write_configurations}
         if len(timelines) != 1:
             logging.error('Automatic failover v1 cannot handle multiple input timelines')
@@ -109,9 +160,6 @@ class Failover:
             return
         old_vote = self.zk.get_failover_vote(hostname)
         if old_vote and old_vote.get('state_id') == state.state_id and old_vote.get('valid') is True:
-            return
-        previous_primary = state.operation.previous_primary
-        if not self.db.is_host_unreachable(previous_primary, check_primary=False):
             return
         try:
             self.db.disable_archive_restore_for_vote(self.config.archive_restore_disable_timeout)

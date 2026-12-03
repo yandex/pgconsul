@@ -83,6 +83,7 @@ class Zookeeper(object):
     HOST_OP_PATH = f'{MEMBERS_PATH}/%s/op'
     HOST_REPLICS_INFO_PATH = f'{MEMBERS_PATH}/%s/replics_info'
     HOST_WAL_RECEIVER_PATH = f'{MEMBERS_PATH}/%s/wal_receiver'
+    HOST_PRIMARY_RO_HEALTHCHECK_PATH = f'{MEMBERS_PATH}/%s/primary_ro_healthcheck'
     HOST_HA_PATH = f'{MEMBERS_PATH}/%s/ha'
     SSN_PATH = f'{MEMBERS_PATH}/%s/synchronous_standby_names'
     SSN_VALUE_PATH = f'{SSN_PATH}/value'
@@ -628,6 +629,15 @@ class Zookeeper(object):
     def get_host_wal_receiver(self, hostname) -> WalReceiverInfo | None:
         data = self.get(self._get_host_wal_receiver_path(hostname), preproc=json.loads)
         return None if data is None else WalReceiverInfo.from_dict(data)
+
+    def get_host_primary_ro_healthcheck(self, hostname: str) -> dict | None:
+        path = helpers.get_host_path(self.HOST_PRIMARY_RO_HEALTHCHECK_PATH, hostname)
+        data = self.get(path, preproc=json.loads)
+        return data if isinstance(data, dict) else None
+
+    def write_host_primary_ro_healthcheck(self, hostname: str, report: dict) -> bool:
+        path = helpers.get_host_path(self.HOST_PRIMARY_RO_HEALTHCHECK_PATH, hostname)
+        return self.write(path, report, preproc=json.dumps, need_lock=False)
 
     # === Maintenance methods ===
 
