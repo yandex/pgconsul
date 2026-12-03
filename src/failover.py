@@ -72,11 +72,7 @@ class Failover:
         if not self.zk.try_acquire_lock(self.zk.FAILOVER_MANAGER_LOCK_PATH):
             logging.debug('Failover manager lock is held by another host')
             return
-        logging.debug('Acquired failover manager lock; checking cluster state revision')
-        fresh = self.zk.get_cluster_state()
-        if fresh is None or fresh.state_id != state.state_id:
-            logging.debug('Cluster state changed before failover voting: expected %s, got %s', state.state_id, fresh.state_id if fresh else None)
-            return
+        logging.debug('Acquired failover manager lock; starting voting with cluster state CAS')
         electorate = sorted(self.electorate(state))
         operation = Operation(
             'failover', 'voting', previous_primary=primary,
@@ -84,7 +80,7 @@ class Failover:
             request_id=state.operation.request_id if state.operation.kind == 'switchover' else '',
         )
         cooldown = operation.deadline + self.config.min_failover_timeout
-        if self.zk.cas_cluster_state(fresh, fresh.evolve(operation=operation, next_failover_after=cooldown)):
+        if self.zk.cas_cluster_state(state, state.evolve(operation=operation, next_failover_after=cooldown)):
             logging.warning('Started failover voting for primary %s with electorate %s', primary, electorate)
             self.timings.start('downtime', ts=last_seen)
             self.timings.start('failover', ts=last_seen)
