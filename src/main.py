@@ -516,7 +516,6 @@ class Pgconsul:
     def _initialize_cluster_state(self, db_state: DbState, hostname: str) -> None:
         if db_state.role != 'primary':
             return
-        self.db.pgpooler('stop')
         timeline = self.db.get_primary_timeline()
         if self.zk.create_cluster_state(ClusterState.initial(hostname, timeline, {hostname})):
             logging.warning('Initialized cluster state from primary %s on timeline %s with no replica durability members', hostname, timeline)
