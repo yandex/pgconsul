@@ -243,7 +243,7 @@ class Pgconsul:
         self.stop()
 
     def update_maintenance_status(self, db_state: DbState, zk_state: ZkState) -> bool:
-        maintenance_status = self.zk.get_maintenance_status()  # can be None, 'enable', 'disable' or '' - if we catch race between two nodes on maintenance disable
+        maintenance_status = zk_state.maintenance.status
         if maintenance_status == 'enable':
             # maintenance node exists with 'enable' value, we are in maintenance now
             self.is_in_maintenance = True
@@ -404,7 +404,7 @@ class Pgconsul:
         if self._replication_manager.should_close():
             self.db.pgpooler('stop')
             self.db.stop_archiving_wal()
-        elif not self.zk.is_alive():
+        else:
             self.db.ensure_pooler_started()
 
     def _persistent_iteration(self, db_state: DbState, terminal_state: bool) -> None:

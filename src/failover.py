@@ -213,32 +213,29 @@ class Failover:
     def _coordinate_voting(self, state: ClusterState) -> None:
         if not self.zk.try_acquire_lock(self.zk.FAILOVER_MANAGER_LOCK_PATH):
             return
-        fresh = self.zk.get_cluster_state()
-        if fresh is None or fresh.state_id != state.state_id:
+        if not self._fail_switchover_request(state.operation):
             return
-        if not self._fail_switchover_request(fresh.operation):
-            return
-        votes = self._valid_votes(fresh)
+        votes = self._valid_votes(state)
         all_read_quorums_reached = True
-        for configuration in fresh.possible_write_configurations:
+        for configuration in state.possible_write_configurations:
             voted_replicas = [replica for replica in configuration.replicas if replica in votes]
             if len(voted_replicas) < configuration.read_quorum:
                 all_read_quorums_reached = False
                 break
         if all_read_quorums_reached:
             winner = max(votes, key=lambda host: (votes[host].lsn, host))
-            source = fresh.possible_write_configurations[-1]
+            source = state.possible_write_configurations[-1]
             target = WriteConfiguration(votes[winner].next_timeline, winner, tuple(sorted(votes)))
-            operation = replace(fresh.operation, phase='promoting')
-            self.zk.cas_cluster_state(fresh, fresh.evolve(
+            operation = replace(state.operation, phase='promoting')
+            self.zk.cas_cluster_state(state, state.evolve(
                 desired_primary=winner, operation=operation,
-                possible_write_configurations=(*fresh.possible_write_configurations, target),
+                possible_write_configurations=(*state.possible_write_configurations, target),
             ))
             logging.warning('Selected failover winner %s from timeline %s at LSN %s', winner, source.timeline, votes[winner].lsn)
             return
-        if time.time() >= fresh.operation.deadline:
-            fallback = Operation('idle') if len(fresh.possible_write_configurations) == 1 else Operation('durability_transition', 'in_progress')
-            if self.zk.cas_cluster_state(fresh, fresh.evolve(operation=fallback)):
+        if time.time() >= state.operation.deadline:
+            fallback = Operation('idle') if len(state.possible_write_configurations) == 1 else Operation('durability_transition', 'in_progress')
+            if self.zk.cas_cluster_state(state, state.evolve(operation=fallback)):
                 logging.warning('Failover voting timed out; returned to %s', fallback.kind)
                 self.timings.stop('failover', track_as='failover_failure')
                 self.zk.release_if_hold(self.zk.FAILOVER_MANAGER_LOCK_PATH)
@@ -273,21 +270,18 @@ class Failover:
     def _coordinate_promotion(self, state: ClusterState) -> None:
         if not self.zk.try_acquire_lock(self.zk.FAILOVER_MANAGER_LOCK_PATH):
             return
-        fresh = self.zk.get_cluster_state()
-        if fresh is None or fresh.state_id != state.state_id:
+        if not self._fail_switchover_request(state.operation):
             return
-        if not self._fail_switchover_request(fresh.operation):
-            return
-        target = fresh.possible_write_configurations[-1]
+        target = state.possible_write_configurations[-1]
         result = self.zk.get_failover_participant(target.primary)
-        if not result or result.state_id != fresh.state_id:
+        if not result or result.state_id != state.state_id:
             return
         if result.timeline != target.timeline:
             actual = WriteConfiguration(result.timeline, target.primary, target.members)
-            self.zk.cas_cluster_state(fresh, fresh.evolve(possible_write_configurations=(*fresh.possible_write_configurations[:-1], actual)))
+            self.zk.cas_cluster_state(state, state.evolve(possible_write_configurations=(*state.possible_write_configurations[:-1], actual)))
             return
         if result.barrier:
-            if self.zk.cas_cluster_state(fresh, fresh.evolve(
+            if self.zk.cas_cluster_state(state, state.evolve(
                 operation=Operation('idle'), possible_write_configurations=(target,), next_failover_after=0.0,
             )):
                 self.zk.write_last_failover_time()
