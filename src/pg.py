@@ -1095,11 +1095,7 @@ class Postgres(object):
         return self.get_postgresql_status() == 0
 
     def stop_postgresql(self, timeout=60, wait=True):
-        """
-        Stop PG server on current host
-
-        If synchronous replication is ON, but sync replica is dead, then we aren't able to stop PG.
-        """
+        """Stop PostgreSQL using the configured command. Fast shutdown interrupts synchronous commit waits."""
         return self._cmd_manager.stop_postgresql(timeout, self.pgdata, wait=wait)
 
     def is_replaying_wal(self, check_time):

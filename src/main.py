@@ -484,7 +484,7 @@ class Pgconsul:
             self.db.pgpooler('stop')
             self.db.stop_archiving_wal()
             if state.desired_primary and not self.db.is_host_unreachable(state.desired_primary):
-                self._return_to_cluster(state.desired_primary, 'primary', preserve_ssn=True)
+                self._return_to_cluster(state.desired_primary, 'primary')
             return True
         if db_state.role == 'replica':
             if operation.kind == 'switchover' and operation.phase == 'promoting':
@@ -502,7 +502,7 @@ class Pgconsul:
                 logging.error('Switchover target is unavailable after handoff; manual recovery may be required')
             self.db.start_postgresql()
         elif state.desired_primary and operation.phase == 'promoting' and not self.db.is_host_unreachable(state.desired_primary):
-            self._return_to_cluster(state.desired_primary, self.db.role or 'replica', is_dead=True, preserve_ssn=True)
+            self._return_to_cluster(state.desired_primary, self.db.role or 'replica', is_dead=True)
         return True
 
     def _initialize_cluster_state(self, db_state: DbState, hostname: str) -> None:
@@ -666,7 +666,7 @@ class Pgconsul:
         cluster_state = self.zk.get_cluster_state()
         if cluster_state is not None and cluster_state.operation.kind == 'switchover' and cluster_state.operation.phase == 'promoting':
             if db_state.primary_fqdn == cluster_state.operation.source:
-                return self._return_to_cluster(cluster_state.desired_primary, 'replica', is_dead=False, preserve_ssn=True)
+                return self._return_to_cluster(cluster_state.desired_primary, 'replica', is_dead=False)
         if streaming_from_primary and not streaming:
             self._acquire_replication_source_slot_lock(current_primary)
         if streaming:
@@ -751,7 +751,7 @@ class Pgconsul:
             if previous and previous.primary_fqdn == primary:
                 self._acquire_replication_source_slot_lock(primary)
                 return self.db.start_postgresql()
-        return self._return_to_cluster(primary, role, is_dead=True, preserve_ssn=True)
+        return self._return_to_cluster(primary, role, is_dead=True)
 
 
     def _reset_simple_primary_switch_try(self):
@@ -785,7 +785,7 @@ class Pgconsul:
         if self.checks.primary_switch >= primary_switch_checks:
             self._set_simple_primary_switch_try()
 
-        if need_restart and not is_dead and self.stop_postgresql(timeout=limit) != 0:
+        if need_restart and not is_dead and self.db.stop_postgresql(timeout=limit) != 0:
             logging.error('Could not stop PostgreSQL. Will retry.')
             self._reset_simple_primary_switch_try()
             return True
@@ -824,7 +824,7 @@ class Pgconsul:
                 else:
                     return False
 
-    def _rewind_from_source(self, is_postgresql_dead, limit, new_primary, preserve_ssn=False):
+    def _rewind_from_source(self, is_postgresql_dead, limit, new_primary):
         log_event('REWIND', detail='Starting pg_rewind from %s' % new_primary, level='warning')
 
         # Trying to connect to a new_primary. If not succeeded - exiting
@@ -841,9 +841,7 @@ class Pgconsul:
 
         self.db.pgpooler('stop')
 
-        if not is_postgresql_dead and (
-            self.db.stop_postgresql(timeout=limit) if preserve_ssn else self.stop_postgresql(timeout=limit)
-        ) != 0:
+        if not is_postgresql_dead and self.db.stop_postgresql(timeout=limit) != 0:
             logging.error('Could not stop PostgreSQL. Will retry.')
             return None
 
@@ -910,7 +908,7 @@ class Pgconsul:
             # And acquire lock (then new_primary will create replication slot)
             self.zk.acquire_lock(os.path.join(self.zk.HOST_REPLICATION_SOURCES, source), read_lock=True)
 
-    def _return_to_cluster(self, new_primary, role, is_dead=False, preserve_ssn=False):
+    def _return_to_cluster(self, new_primary, role, is_dead=False):
         """
         Return to cluster (try stupid method, if it fails we try rewind)
         """
@@ -962,10 +960,7 @@ class Pgconsul:
         max_rewind_retries = self.config.max_rewind_retries
         if self.checks.rewind > max_rewind_retries:
             self.db.pgpooler('stop')
-            if preserve_ssn:
-                self.db.stop_postgresql(timeout=limit)
-            else:
-                self.stop_postgresql(timeout=limit)
+            self.db.stop_postgresql(timeout=limit)
             self.set_rewind_flag()
             log_event('RESETUP: Could not rewind %d times, setting rewind-failed flag' % max_rewind_retries, level='error')
             return
@@ -973,7 +968,7 @@ class Pgconsul:
         #
         # The hard way starts here.
         #
-        return self._rewind_from_source(is_dead, limit, new_primary, preserve_ssn=preserve_ssn)
+        return self._rewind_from_source(is_dead, limit, new_primary)
 
 
     def _wait_for_recovery(self, new_primary, limit=-1):
@@ -1073,17 +1068,6 @@ class Pgconsul:
             if self.zk.get_current_lock_holder(self.zk.get_host_alive_lock_path()) is None:
                 logging.warning("I don't hold my alive lock, let's acquire it")
                 self.zk.try_acquire_lock(self.zk.get_host_alive_lock_path())
-
-
-    def stop_postgresql(self, timeout=60, wait=True, force_async=True):
-        try:
-            if force_async:
-                self._replication_manager.change_replication_to_async(reset_sync_replication_in_zk=False)  # TODO : it can lead to data loss
-        except (PostgresConnectionError, ZookeeperException):
-            # Narrowed from except Exception: only expected DB/ZK errors are swallowed
-            # so that the stop proceeds. Unexpected errors propagate to run_iteration().
-            logging.exception('Could not disable synchronous replication.')
-        return self.db.stop_postgresql(timeout=timeout, wait=wait)
 
 
 def build_pgconsul_config(config: RawConfigParser) -> PgconsulConfig:
