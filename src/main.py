@@ -323,7 +323,6 @@ class Pgconsul:
         timer = IterationTimer()
         if self.is_rewind_flag_set():
             logging.error('Rewind fail flag is set, skipping iteration. Remove %s to resume.', self._rewind_flag_path())
-            self.db.pgpooler('stop')
             self.notifier.notify()
             self.finish_iteration(timer)
             return
