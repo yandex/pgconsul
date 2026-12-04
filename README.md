@@ -72,6 +72,20 @@ Show maintenance status
 pgconsul-util maintenance -m show
 ```
 
+Restart PostgreSQL on the local host under cluster maintenance.
+```
+pgconsul-util restart postgresql
+# Short form
+pgconsul-util restart pg
+```
+The command waits for maintenance confirmation, runs `CHECKPOINT`, then uses the
+configured `pg_stop` and `pg_start`. It requests an end to maintenance once
+PostgreSQL accepts queries. A checkpoint failure aborts before stopping PostgreSQL.
+Run it outside existing maintenance and avoid concurrent manual maintenance changes.
+If the stop or start fails or PostgreSQL does not become ready, maintenance stays
+enabled. Once PostgreSQL is healthy, run `pgconsul-util maintenance -m disable`
+to resume pgconsul.
+
 For a detailed key description, see `pgconsul-util --help` and `pgconsul-util <command> --help`.
 
 ### Configuration
