@@ -115,8 +115,8 @@ class ReplicationManager:
         return 'sync'
 
 
-    def should_close(self) -> bool | None:
-        """Return True to close, False to open, or None while waiting for quorum."""
+    def should_close(self) -> bool:
+        """Close after write quorum stays unavailable for the configured timeout."""
         try:
             if self._db.get_replication_state().mode == 'async' or self._db.probe_write_quorum():
                 self.reset_quorum_unavailability()
@@ -130,9 +130,7 @@ class ReplicationManager:
         unavailable_for = now - self._quorum_unavailable_since
         logging.info('Write quorum has been unavailable for %.1f of %.1f seconds',
                      unavailable_for, self._config.primary_unavailability_timeout)
-        if unavailable_for >= self._config.primary_unavailability_timeout:
-            return True
-        return None
+        return unavailable_for >= self._config.primary_unavailability_timeout
 
     def update_replication_type(self, db_state: DbState, ha_replics):
         """

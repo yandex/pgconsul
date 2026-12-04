@@ -401,11 +401,10 @@ class Pgconsul:
     def _handle_primary_zk_error(self) -> None:
         if self.is_in_maintenance or self.zk.is_alive():
             return
-        should_close = self._replication_manager.should_close()
-        if should_close is True:
+        if self._replication_manager.should_close():
             self.db.pgpooler('stop')
             self.db.stop_archiving_wal()
-        elif should_close is False and not self.zk.is_alive():
+        elif not self.zk.is_alive():
             self.db.ensure_pooler_started()
 
     def _persistent_iteration(self, db_state: DbState, terminal_state: bool) -> None:

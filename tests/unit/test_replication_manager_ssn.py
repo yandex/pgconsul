@@ -140,14 +140,14 @@ class TestShouldClose:
         assert manager.should_close() is False
         db.probe_write_quorum.assert_not_called()
 
-    def test_failed_probe_keeps_pooler_state_during_grace_period(self):
+    def test_failed_probe_does_not_close_during_grace_period(self):
         manager, db, _, _ = _make_manager()
         db.get_replication_state.return_value = ReplicationState('sync', 'ANY 1(replica)')
         db.probe_write_quorum.side_effect = [False, True, False]
 
-        assert manager.should_close() is None
         assert manager.should_close() is False
-        assert manager.should_close() is None
+        assert manager.should_close() is False
+        assert manager.should_close() is False
 
     def test_failed_probe_closes_pooler_when_grace_period_is_zero(self):
         config = _make_config()
