@@ -24,6 +24,17 @@ class DurabilityManager:
         self.removal_delay = removal_delay
         self._missing_since: dict[str, float] = {}
 
+    def tick(self, state: ClusterState, db_state: DbState, hostname: str) -> None:
+        if db_state.role != 'primary' or hostname != state.desired_primary:
+            return
+        if state.operation.kind == 'durability_transition':
+            self.progress(state)
+        elif state.operation.kind == 'idle':
+            ha_hosts = self.zk.get_ha_hosts(catch_except=False)
+            current = state.possible_write_configurations[0]
+            members = self.desired_members(current, db_state, set(ha_hosts or []))
+            self.start(state, members)
+
     def desired_members(self, current: WriteConfiguration, db_state: DbState, ha_hosts: set[str]) -> tuple[str, ...]:
         leases = set(self.zk.get_sync_quorum_hosts()) & ha_hosts
         primary = current.primary

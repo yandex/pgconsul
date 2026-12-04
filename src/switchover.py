@@ -28,6 +28,7 @@ class Switchover:
             self._maybe_start(state, db_state)
         elif operation.kind == 'switchover' and operation.phase == 'tuning_ssn':
             if hostname == operation.source and db_state.role == 'primary':
+                self.db.ensure_pooler_started()
                 self._tune(state)
         elif operation.kind == 'switchover' and operation.phase == 'promoting':
             if hostname == operation.source and db_state.role == 'primary':

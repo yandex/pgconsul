@@ -34,6 +34,10 @@ class Failover:
                 self.zk.release_if_hold(self.zk.FAILOVER_MANAGER_LOCK_PATH)
                 return
             if operation.phase == 'voting':
+                if db_state.role == 'primary' and hostname == state.desired_primary:
+                    fresh = self.zk.get_cluster_state()
+                    if fresh is not None and fresh.state_id == state.state_id:
+                        self.db.ensure_pooler_started()
                 self._vote(state, db_state, hostname)
                 if hostname in operation.electorate and db_state.role == 'replica':
                     self._coordinate_voting(state)
@@ -42,10 +46,12 @@ class Failover:
                 if hostname in operation.electorate and db_state.role in ('replica', 'primary'):
                     self._coordinate_promotion(state)
             return
-        self.zk.release_if_hold(self.zk.FAILOVER_MANAGER_LOCK_PATH)
-        if db_state.role == 'replica' and hostname in self.electorate(state) and not self._publish_primary_ro_healthcheck(state, hostname):
+        if db_state.role != 'replica':
             return
-        if self.config.autofailover and db_state.role == 'replica':
+        self.zk.release_if_hold(self.zk.FAILOVER_MANAGER_LOCK_PATH)
+        if hostname in self.electorate(state) and not self._publish_primary_ro_healthcheck(state, hostname):
+            return
+        if self.config.autofailover:
             self._maybe_start(state, hostname)
 
     def _publish_primary_ro_healthcheck(self, state: ClusterState, hostname: str) -> bool:
