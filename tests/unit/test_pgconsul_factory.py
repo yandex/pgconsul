@@ -49,7 +49,6 @@ def _full_config(**section_overrides) -> RawConfigParser:
     }
     replica_defaults.update(section_overrides.pop('replica', {}))
     primary_defaults = {
-        'change_replication_type': 'no',
         'sync_replication_in_maintenance': 'no',
     }
     primary_defaults.update(section_overrides.pop('primary', {}))
@@ -108,7 +107,6 @@ class TestBuildPgconsulConfig:
         assert cfg.primary_unavailability_timeout == 60.0
         assert cfg.walreceiver_disable_timeout == 10.0
         assert cfg.min_failover_timeout == 3600.0
-        assert cfg.change_replication_type is False
         assert cfg.sync_replication_in_maintenance is False
         assert cfg.promote_checkpoint_sql == ''
         assert cfg.failure_name == ''

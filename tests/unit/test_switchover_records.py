@@ -70,7 +70,7 @@ def test_cli_switchover_is_noninteractive_with_dataclass_plan(cluster, monkeypat
     cluster.records['cluster_state'] = ClusterState.initial('leader', 7, {'leader', 'replica'}).to_json()
     confirm = MagicMock(side_effect=AssertionError('switchover must not prompt'))
     monkeypatch.setattr(helpers, 'confirm', confirm)
-    opts = SimpleNamespace(primary='leader', timeline=None, expected_timeline=7, destination='replica', timeout=1,
+    opts = SimpleNamespace(primary='leader', timeline=7, destination='replica', timeout=1,
                            reset=False, yes=deprecated_yes, block=False)
     with caplog.at_level('INFO'):
         cli.switchover(opts, cluster.config)

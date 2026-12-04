@@ -36,18 +36,18 @@ class Switchover:
             elif hostname == state.desired_primary:
                 self._promote_target(state, db_state)
 
-    def _set_request_status(self, request_id: str, status: str) -> bool:
+    def _set_request_status(self, operation: Operation, status: str) -> bool:
         request = self.zk.get_switchover_request()
-        if request is None:
-            return False
+        if request is None or request[0].request_id != operation.request_id:
+            # A new request may replace the completed one before the final cluster state CAS.
+            return status == 'done'
         value, version = request
-        if value.request_id != request_id:
-            return False
         if value.status == status:
             return True
         if value.status in ('done', 'failed'):
             return False
-        return self.zk.set_switchover_request(replace(value, status=status), version)
+        updated = replace(value, status=status, source_primary=operation.source)
+        return self.zk.set_switchover_request(updated, version)
 
     def _maybe_start(self, state: ClusterState, db_state: DbState) -> None:
         request = self.zk.get_switchover_request()
@@ -57,13 +57,19 @@ class Switchover:
         if value.status != 'requested' or value.source_primary not in (None, state.desired_primary):
             return
         source = state.possible_write_configurations[0]
-        streaming_apps = {row.application_name for row in db_state.replics_info or [] if row.state == 'streaming'}
+        streaming = {row.application_name: row for row in db_state.replics_info or [] if row.state == 'streaming'}
         connected: set[str] = set()
         for host in source.replicas:
             if not self.zk.is_host_alive(host):
                 continue
-            if helpers.app_name_from_fqdn(host) in streaming_apps:
-                connected.add(host)
+            replica = streaming.get(helpers.app_name_from_fqdn(host))
+            if replica is None or replica.replay_lag_msec is None:
+                continue
+            if replica.replay_lag_msec > self.config.max_allowed_switchover_lag_ms and not self.config.allow_potential_data_loss:
+                logging.info('Switchover candidate %s replay lag %s ms exceeds the limit of %s ms',
+                             host, replica.replay_lag_msec, self.config.max_allowed_switchover_lag_ms)
+                continue
+            connected.add(host)
         requested = value.target_primary
         if requested is not None:
             if requested not in connected:
@@ -80,15 +86,15 @@ class Switchover:
         )
         if self.zk.cas_cluster_state(state, state.evolve(operation=operation)):
             self.timings.start('switchover')
-            self._set_request_status(value.request_id, 'in_progress')
+            self._set_request_status(operation, 'in_progress')
 
     def _tune(self, state: ClusterState) -> None:
         operation = state.operation
-        self._set_request_status(operation.request_id, 'in_progress')
+        self._set_request_status(operation, 'in_progress')
         request = self.zk.get_switchover_request()
         request_failed = bool(request and request[0].request_id == operation.request_id and request[0].status == 'failed')
         if request_failed or time.time() >= operation.deadline:
-            self._set_request_status(operation.request_id, 'failed')
+            self._set_request_status(operation, 'failed')
             if len(state.possible_write_configurations) == 1:
                 updated = self.zk.cas_cluster_state(state, state.evolve(operation=Operation('idle')))
             else:
@@ -178,16 +184,18 @@ class Switchover:
             logging.error('Switchover target did not advance the timeline; manual recovery required')
             self.db.pgpooler('stop')
             return
+        if self.db.get_fresh_ssn() != expected_ssn:
+            self.db.change_replication_type(expected_ssn)
+            return
+        self.db.ensure_pooler_started()
+        self.timings.stop('downtime')
         if actual_timeline != target.timeline:
             actual = WriteConfiguration(actual_timeline, target.primary, target.members)
             self.zk.cas_cluster_state(state, state.evolve(possible_write_configurations=(state.possible_write_configurations[0], actual)))
             return
-        if self.db.get_fresh_ssn() != expected_ssn:
-            self.db.change_replication_type(expected_ssn)
-            return
         if not self.db.write_durability_barrier(state.state_id):
             return
-        if not self._set_request_status(state.operation.request_id, 'done'):
+        if not self._set_request_status(state.operation, 'done'):
             return
         if self.zk.cas_cluster_state(state, state.evolve(
             operation=Operation('idle'), possible_write_configurations=(target,),

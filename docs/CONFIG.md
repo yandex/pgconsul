@@ -1,10 +1,8 @@
 ### Configuration
 
-Pay special attention to the following:
-
-1. You can set up the `change_replication_type` and `change_replication_metric` parameters so that pgconsul does not change the replication type at all. Or, in the event of issues, it only degrades to asynchronous replication at daytime, while always performs synchronous replication at nighttime and weekends when the load is lower.
-
-2. The `allow_potential_data_loss` parameter assumes switching the primary even if none of the replicas is synchronous (i.e., with data loss). In this case, the replica with the older xlog position becomes a new primary.
+The primary's synchronous standby configuration follows the durability membership stored in ZooKeeper.
+`sync_replication_in_maintenance` controls whether synchronous replication stays enabled in maintenance mode.
+`allow_potential_data_loss` allows a planned switchover candidate to exceed `max_allowed_switchover_lag_ms`.
 
 #### Sample configuration with a description
 
@@ -90,10 +88,6 @@ welcome_message =
 wals_to_upload = 20
 
 [primary]
-# Whether to change the replication type to synchronous (or asynchronous)
-# Only done if there is a lock in ZK.
-change_replication_type = yes
-
 # Criterion for changing the replication type:
 # 'count' means that replication becomes asynchronous if all replicas are down
 #           and synchronous if at least one replica is available.

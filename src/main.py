@@ -65,7 +65,6 @@ class PgconsulConfig:
     walreceiver_disable_timeout: float
     min_failover_timeout: float
     # [primary]
-    change_replication_type: bool
     sync_replication_in_maintenance: bool
     # [debug]
     promote_checkpoint_sql: str | None
@@ -306,9 +305,6 @@ class Pgconsul:
             logging.error('ALARM: unexpected maintenance status, %s', maintenance_status)
 
     def _update_replication_on_maintenance_enter(self):
-        if not self.config.change_replication_type:
-            # Replication type change is restricted, we do nothing here
-            return True
         if self.config.sync_replication_in_maintenance:
             # It is allowed to have sync replication in maintenance here
             return True
@@ -340,21 +336,18 @@ class Pgconsul:
             self.finish_iteration(timer)
             return
 
-        if self.config.stream_from is None:
+        if self.config.stream_from is None or role == 'primary':
             try:
                 self._persistent_iteration(db_state, terminal_state)
             except ZookeeperException:
                 if role == 'primary':
-                    self.db.pgpooler('stop')
+                    self._handle_primary_zk_error()
                 raise
         else:
             if role is None:
                 self.dead_iter(db_state, zk_state, is_in_terminal_state=terminal_state)
             elif role == 'replica':
                 self.non_ha_replica_iter(db_state, zk_state)
-            else:
-                self.db.pgpooler('stop')
-                logging.error('Non-HA host became primary; waiting for cluster authority')
         self._complete_iteration(role, my_prio)
         self.finish_iteration(timer)
 
@@ -398,9 +391,10 @@ class Pgconsul:
         except ZookeeperException:
             logging.exception("Zookeeper exception while getting ZK state")
             if role == 'primary':
-                self.zk.re_init()
-                self.db.pgpooler('stop')
-                self.db.stop_archiving_wal()
+                try:
+                    self._handle_primary_zk_error()
+                finally:
+                    self.zk.re_init()
             elif role == 'replica' and not self.is_in_maintenance:
                 logging.debug("Upper exception was for replica")
                 self.handle_detached_replica(db_state)
@@ -410,6 +404,13 @@ class Pgconsul:
             return None
         return zk_state
 
+    def _handle_primary_zk_error(self) -> None:
+        if self.is_in_maintenance or self._is_single_node:
+            return
+        if self._replication_manager.should_close():
+            self.db.pgpooler('stop')
+            self.db.stop_archiving_wal()
+
     def _persistent_iteration(self, db_state: DbState, terminal_state: bool) -> None:
         state = self.zk.get_cluster_state()
         hostname = helpers.get_hostname()
@@ -418,7 +419,10 @@ class Pgconsul:
             return
         if db_state.role == 'primary' and self._return_to_cluster_if_needed(state, db_state, hostname, terminal_state):
             return
-        if self._primary_timeline_mismatch(state, db_state, hostname):
+        if self.config.stream_from is not None and db_state.role == 'primary' and hostname == state.desired_primary:
+            self._failover.start_from_primary(state, hostname)
+            return
+        if self._primary_timeline_is_behind(state, db_state, hostname):
             return
         self._refresh_quorum_lease(state, db_state, hostname)
         self._publish_persistent_host_state(state, db_state, hostname)
@@ -431,14 +435,13 @@ class Pgconsul:
         if db_state.role != 'primary':
             self._return_to_cluster_if_needed(state, db_state, hostname, terminal_state)
 
-    def _primary_timeline_mismatch(self, state: ClusterState, db_state: DbState, hostname: str) -> bool:
-        handoff_source = state.operation.kind == 'switchover' and state.operation.phase == 'promoting' and state.operation.source == hostname
-        if db_state.role != 'primary' or (hostname != state.desired_primary and not handoff_source) or state.operation.phase == 'promoting':
+    def _primary_timeline_is_behind(self, state: ClusterState, db_state: DbState, hostname: str) -> bool:
+        if db_state.role != 'primary' or hostname != state.desired_primary or state.operation.phase == 'promoting':
             return False
-        expected_timeline = state.possible_write_configurations[0 if handoff_source else -1].timeline
-        if self.db.get_primary_timeline() == expected_timeline:
+        expected_timeline = state.possible_write_configurations[-1].timeline
+        if self.db.get_primary_timeline() >= expected_timeline:
             return False
-        logging.error('Primary timeline differs from cluster state; manual recovery required')
+        logging.error('Primary timeline is older than cluster state; closing client writes')
         self.db.pgpooler('stop')
         return True
 
@@ -459,10 +462,14 @@ class Pgconsul:
         if db_state.role != 'primary' or hostname != state.desired_primary or state.operation.kind != 'idle':
             return False
         current = state.possible_write_configurations[0]
-        if current.replicas and self.db.get_fresh_ssn() != ssn_for(current):
-            logging.error('Primary SSN differs from committed durability members; closing client writes')
-            self.db.pgpooler('stop')
-            self.db.change_replication_type(ssn_for(current))
+        expected_ssn = ssn_for(current)
+        if self.db.get_fresh_ssn() != expected_ssn:
+            if current.replicas:
+                logging.error('Primary SSN differs from committed durability members; closing client writes')
+                self.db.pgpooler('stop')
+            else:
+                self.db.ensure_pooler_started()
+            self.db.change_replication_type(expected_ssn)
             return True
         self.db.ensure_pooler_started()
         self._timings.stop('downtime')
@@ -1113,7 +1120,6 @@ def build_pgconsul_config(config: RawConfigParser) -> PgconsulConfig:
         walreceiver_disable_timeout=config.getfloat('replica', 'walreceiver_disable_timeout'),
         min_failover_timeout=config.getfloat('replica', 'min_failover_timeout'),
         # [primary]
-        change_replication_type=config.getboolean('primary', 'change_replication_type'),
         sync_replication_in_maintenance=config.getboolean('primary', 'sync_replication_in_maintenance'),
         quorum_removal_delay=config.getfloat('primary', 'quorum_removal_delay'),
         archive_restore_disable_timeout=config.getfloat('replica', 'archive_restore_disable_timeout', fallback=5.0),

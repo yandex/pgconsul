@@ -88,7 +88,6 @@ def read_config(filename=None, options=None):
             'wals_to_upload': 20,
         },
         'primary': {
-            'change_replication_type': 'yes',
             'change_replication_metric': 'count,load',
             'overload_sessions_ratio': 75,
             'weekday_change_hours': '10-22',

@@ -160,9 +160,6 @@ def switchover(opts, conf):
     if getattr(opts, 'switchover_action', None) == 'stop':
         print('switchover stop: not implemented')
         sys.exit(1)
-    if opts.timeline is not None:
-        print('--timeline override is removed; use --expected-timeline to check the cluster timeline')
-        sys.exit(1)
     if opts.yes:
         logging.warning('The -y/--yes option is deprecated and will be removed soon')
     with create_zk(config=conf) as zk:
@@ -170,7 +167,7 @@ def switchover(opts, conf):
         if state is None:
             logging.error('Cluster state is not initialized')
             sys.exit(1)
-        if opts.expected_timeline is not None and opts.expected_timeline != state.possible_write_configurations[-1].timeline:
+        if opts.timeline is not None and opts.timeline != state.possible_write_configurations[-1].timeline:
             logging.error('Requested timeline does not match cluster state')
             sys.exit(1)
         request_id = create_switchover_request(zk, opts.primary, opts.destination, opts.timeout)
@@ -180,22 +177,27 @@ def switchover(opts, conf):
         logging.info('Switchover request %s created', request_id)
         if not opts.block:
             return
-        deadline = time.monotonic() + opts.timeout + 5
+        deadline = time.monotonic() + opts.timeout
         while time.monotonic() < deadline:
             request = zk.get_switchover_request()
             if request is None or request[0].request_id != request_id:
                 logging.error('Switchover request was replaced')
                 sys.exit(2)
-            status = request[0].status
-            current = zk.get_cluster_state()
-            if status == 'failed' and (
-                current is None or current.operation.kind != 'switchover' or current.operation.request_id != request_id
-            ):
-                sys.exit(2)
-            if status == 'done':
-                if current is not None and current.operation.kind == 'idle':
-                    return
-            time.sleep(1)
+            value = request[0]
+            if value.status in ('done', 'failed'):
+                current = zk.get_cluster_state()
+                if current is not None and current.operation.request_id != request_id and current.operation.phase != 'promoting':
+                    primary = current.desired_primary
+                    if value.target_primary is not None:
+                        completed = primary == value.target_primary
+                    else:
+                        source = value.source_primary or state.desired_primary
+                        completed = primary is not None and primary != source
+                    if completed:
+                        return
+                    logging.error('Switchover request %s ended with primary %s', request_id, primary)
+                    sys.exit(2)
+            time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
         logging.error('Timed out waiting for switchover request %s', request_id)
         sys.exit(2)
 
@@ -417,7 +419,7 @@ def parse_args():
     switch_arg.add_argument(
         '-t',
         '--timeout',
-        help='limit each step to this amount of seconds',
+        help='switchover timeout in seconds',
         type=int,
         default=60,
         metavar='<sec>',
@@ -427,8 +429,7 @@ def parse_args():
     )
     switch_arg.add_argument('-r', '--reset', help='removed; use reset-all', action='store_true')
     switch_arg.add_argument('--primary', help='expected current primary hostname', default=None, metavar='<fqdn>')
-    switch_arg.add_argument('--timeline', help='legacy override; use --expected-timeline instead', metavar='<timeline>')
-    switch_arg.add_argument('--expected-timeline', help='expected current primary timeline', type=int, metavar='<timeline>')
+    switch_arg.add_argument('--timeline', help='expected current primary timeline', type=int, metavar='<timeline>')
     switch_arg.set_defaults(action=switchover)
 
     fail_arg = subarg.add_parser('failover', help='legacy reset command; use reset-all')

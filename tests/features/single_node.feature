@@ -10,7 +10,6 @@ Feature: Single node
                     postgres_timeout: 5
                     election_timeout: 5
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -41,7 +40,7 @@ Feature: Single node
                             stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
                 stream_from: postgresql1
         """
-        Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
+        Then zookeeper "zookeeper1" has key "/pgconsul/postgresql/cluster_state"
         Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/current_primary/replics_info"
         """
           - client_hostname: pgconsul_postgresql2_1.pgconsul_pgconsul_net
@@ -86,5 +85,5 @@ Feature: Single node
             postgresql1:
                 role: primary
         """
-        Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
+        Then zookeeper "zookeeper1" has key "/pgconsul/postgresql/cluster_state"
         And postgresql in container "postgresql1" has empty option "synchronous_standby_names"

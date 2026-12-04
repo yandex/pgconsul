@@ -107,7 +107,7 @@ def state_consul(state_cluster, tmp_path):
         can_delayed=False, primary_switch_disable_archive_restore=False,
         primary_switch_checks=0, primary_switch_restart=False,
         primary_unavailability_timeout=0.0, walreceiver_disable_timeout=0.0,
-        min_failover_timeout=0.0, change_replication_type=False,
+        min_failover_timeout=0.0,
         sync_replication_in_maintenance=False, promote_checkpoint_sql=None,
         failure_name=None, failure_count=100000000,
         sleep_before_disable_walreceiver=0.0, election_lsn_read_sleep=0.0,

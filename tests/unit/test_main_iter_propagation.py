@@ -48,7 +48,6 @@ def _make_instance():
         primary_unavailability_timeout=0.0,
         walreceiver_disable_timeout=0.0,
         min_failover_timeout=0.0,
-        change_replication_type=False,
         sync_replication_in_maintenance=False,
         promote_checkpoint_sql=None,
         failure_name=None,

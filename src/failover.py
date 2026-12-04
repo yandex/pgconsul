@@ -110,17 +110,42 @@ class Failover:
                 )
                 return
         logging.debug('RO healthcheck read quorum reports primary %s unreachable for at least %.1f seconds in every write configuration', primary, self.config.primary_unavailability_timeout)
+        self._start_voting(state, primary, last_seen)
+
+    def start_from_primary(self, state: ClusterState, hostname: str) -> None:
+        if hostname != state.desired_primary:
+            return
+        self.db.pgpooler('stop')
+        if state.operation.kind == 'failover' or state.operation.phase == 'promoting':
+            return
+        now = time.time()
+        if now < state.next_failover_after:
+            return
+        self._start_voting(state, hostname, now, release_manager_lock=True)
+
+    def _start_voting(self, state: ClusterState, primary: str, started_at: float, *, release_manager_lock: bool = False) -> None:
         timelines = {configuration.timeline for configuration in state.possible_write_configurations}
         if len(timelines) != 1:
-            logging.error('Automatic failover v1 cannot handle multiple input timelines')
+            logging.error('Failover v1 cannot handle multiple input timelines')
             return
         if any(configuration.primary != primary for configuration in state.possible_write_configurations):
-            logging.error('Automatic failover v1 requires one previous primary')
+            logging.error('Failover v1 requires one previous primary')
+            return
+        if any(len(config.replicas) < config.read_quorum for config in state.possible_write_configurations):
+            logging.error('Failover cannot reach a read quorum in a write configuration without replicas')
             return
         logging.debug('Failover v1 input is eligible: primary %s, timeline %s', primary, next(iter(timelines)))
         if not self.zk.try_acquire_lock(self.zk.FAILOVER_MANAGER_LOCK_PATH):
             logging.debug('Failover manager lock is held by another host')
             return
+        try:
+            self._enter_voting(state, primary, started_at)
+        finally:
+            if release_manager_lock:
+                # The primary starts voting, then an eligible replica takes over coordination.
+                self.zk.release_if_hold(self.zk.FAILOVER_MANAGER_LOCK_PATH)
+
+    def _enter_voting(self, state: ClusterState, primary: str, started_at: float) -> None:
         logging.debug('Acquired failover manager lock; starting voting with cluster state CAS')
         electorate = sorted(self.electorate(state))
         operation = Operation(
@@ -131,8 +156,8 @@ class Failover:
         cooldown = operation.deadline + self.config.min_failover_timeout
         if self.zk.cas_cluster_state(state, state.evolve(operation=operation, next_failover_after=cooldown)):
             logging.warning('Started failover voting for primary %s with electorate %s', primary, electorate)
-            self.timings.start('downtime', ts=last_seen)
-            self.timings.start('failover', ts=last_seen)
+            self.timings.start('downtime', ts=started_at)
+            self.timings.start('failover', ts=started_at)
             if not self._fail_switchover_request(operation):
                 logging.debug('Switchover request status was not updated; failover coordinator will retry')
             if state.operation.kind == 'switchover':
@@ -146,10 +171,11 @@ class Failover:
             return True
         request = self.zk.get_switchover_request()
         if not request or request[0].request_id != request_id:
-            return False
+            return True
         if request[0].status in ('failed', 'done'):
             return True
-        return self.zk.set_switchover_request(replace(request[0], status='failed'), request[1])
+        failed = replace(request[0], status='failed', source_primary=request[0].source_primary or operation.previous_primary)
+        return self.zk.set_switchover_request(failed, request[1])
 
     def _vote(self, state: ClusterState, db_state: DbState, hostname: str) -> None:
         if hostname not in state.operation.electorate or db_state.role != 'replica':
@@ -233,6 +259,8 @@ class Failover:
             logging.error('Promoted primary did not advance the timeline; manual recovery required')
             self.db.pgpooler('stop')
             return
+        self.db.ensure_pooler_started()
+        self.timings.stop('downtime')
         if actual_timeline != target.timeline:
             self.zk.write_failover_participant(FailoverParticipant(state.state_id, actual_timeline))
             return
