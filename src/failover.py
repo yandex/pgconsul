@@ -116,7 +116,10 @@ class Failover:
         if hostname != state.desired_primary:
             return
         self.db.pgpooler('stop')
-        if state.operation.kind == 'failover' or state.operation.phase == 'promoting':
+        if state.operation.kind == 'failover':
+            self.zk.release_if_hold(self.zk.FAILOVER_MANAGER_LOCK_PATH)
+            return
+        if state.operation.phase == 'promoting':
             return
         now = time.time()
         if now < state.next_failover_after:
