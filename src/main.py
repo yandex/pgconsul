@@ -1550,9 +1550,13 @@ class Pgconsul:
             self._primary_unreachable_since = None
             return False
 
-        unreachable_for = time.monotonic() - self._primary_unreachable_since if self._primary_unreachable_since is not None else 0.0
+        if self._primary_unreachable_since is None:
+            logging.info('Primary is reachable according to the RO health check; skipping failover.')
+            return False
+
+        unreachable_for = time.monotonic() - self._primary_unreachable_since
+        logging.info('Primary RO health check has been red for %.1f of %.1f seconds.', unreachable_for, self.config.primary_unavailability_timeout)
         if unreachable_for <= self.config.primary_unavailability_timeout:
-            logging.info('Primary RO health check has been red for %.1f of %.1f seconds; waiting.', unreachable_for, self.config.primary_unavailability_timeout)
             return False
 
         if not self._check_primary_unavailability_timeout():
