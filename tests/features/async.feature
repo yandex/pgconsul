@@ -1,9 +1,7 @@
 Feature: Asynchronous replication
-    Check some cases in mode "change_replication_type = no"
-
 
     @failover
-    Scenario Outline: No failover in allow_potential_data_loss=no mode
+    Scenario Outline: No failover when only cascading replicas are available
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
@@ -12,7 +10,6 @@ Feature: Asynchronous replication
                     use_replication_slots: '<use_slots>'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'no'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -29,11 +26,20 @@ Feature: Asynchronous replication
                 role: primary
             postgresql2:
                 role: replica
+                stream_from: postgresql1
+                config:
+                    pgconsul.conf:
+                        global:
+                            stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
             postgresql3:
                 role: replica
+                stream_from: postgresql1
+                config:
+                    pgconsul.conf:
+                        global:
+                            stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
         """
-        Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
-        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"
+        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/current_primary/replics_info"
         """
           - client_hostname: pgconsul_postgresql2_1.pgconsul_pgconsul_net
             state: streaming
@@ -43,19 +49,11 @@ Feature: Asynchronous replication
             sync_state: async
         """
         When we stop container "postgresql1"
-        Then zookeeper "zookeeper1" has holder "None" for lock "/pgconsul/postgresql/leader"
-        Then zookeeper "zookeeper1" has value "None" for key "/pgconsul/postgresql/failover_state"
-        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"
-        """
-          - client_hostname: pgconsul_postgresql2_1.pgconsul_pgconsul_net
-            state: streaming
-            sync_state: async
-          - client_hostname: pgconsul_postgresql3_1.pgconsul_pgconsul_net
-            state: streaming
-            sync_state: async
-        """
+        And we wait "5.0" seconds
+        Then zookeeper "zookeeper1" has no value for key "/pgconsul/postgresql/election_vote/pgconsul_postgresql2_1.pgconsul_pgconsul_net"
+        And zookeeper "zookeeper1" has no value for key "/pgconsul/postgresql/election_vote/pgconsul_postgresql3_1.pgconsul_pgconsul_net"
         When we start container "postgresql1"
-        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"
+        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/current_primary/replics_info"
         """
           - client_hostname: pgconsul_postgresql2_1.pgconsul_pgconsul_net
             state: streaming

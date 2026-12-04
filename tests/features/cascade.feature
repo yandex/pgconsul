@@ -11,7 +11,6 @@ Feature: Check not HA hosts
                     postgres_timeout: 5
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -60,7 +59,6 @@ Feature: Check not HA hosts
                     postgres_timeout: 5
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -108,7 +106,6 @@ Feature: Check not HA hosts
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -155,7 +152,6 @@ Feature: Check not HA hosts
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -205,7 +201,6 @@ Feature: Check not HA hosts
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -255,7 +250,6 @@ Feature: Check not HA hosts
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -311,7 +305,6 @@ Feature: Check not HA hosts
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -370,7 +363,6 @@ Feature: Check not HA hosts
                     quorum_commit: 'yes'
                     drop_slot_countdown: 10
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'

@@ -21,7 +21,6 @@ Feature: Primary temporary unavailable in maintenance mode should not stop poole
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                     sync_replication_in_maintenance: 'no'
                 replica:

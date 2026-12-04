@@ -128,7 +128,7 @@ ZooKeeper state is logged at DEBUG level at the start of each iteration:
 ```
 DEBUG ZK State:
 DEBUG   Timeline: 5
-DEBUG   Leader lock: host1.example.com
+DEBUG   Desired primary: host1.example.com
 DEBUG   Quorum locks (2): host1.example.com, host2.example.com
 DEBUG   Alive locks (2): host1.example.com, host2.example.com
 ```
@@ -137,7 +137,7 @@ With active failover:
 ```
 DEBUG ZK State:
 DEBUG   Timeline: 5
-DEBUG   Leader lock: NONE
+DEBUG   Desired primary: NONE
 DEBUG   Quorum locks: NONE
 DEBUG   Failover state: promoting
 DEBUG   Promoting host: host2.example.com
@@ -145,7 +145,7 @@ DEBUG   Promoting host: host2.example.com
 
 Fields:
 - `Timeline` — timeline stored in ZooKeeper
-- `Leader lock` — current lock holder (primary), or `NONE` if no primary
+- `Desired primary` — primary selected in cluster state, or `NONE` if no primary is selected
 - `Quorum locks` — list of hosts holding quorum lock, or `NONE`
 - `Alive locks` — list of hosts holding alive lock, or `NONE` if empty
 - `Maintenance` — maintenance mode holder (shown only when active)

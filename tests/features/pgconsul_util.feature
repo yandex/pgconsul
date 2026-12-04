@@ -10,7 +10,6 @@ Feature: Check pgconsul-util features
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -78,7 +77,6 @@ Feature: Check pgconsul-util features
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -125,7 +123,6 @@ Feature: Check pgconsul-util features
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -177,7 +174,6 @@ Feature: Check pgconsul-util features
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -234,7 +230,6 @@ Feature: Check pgconsul-util features
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -272,7 +267,6 @@ Feature: Check pgconsul-util features
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -316,7 +310,6 @@ Feature: Check pgconsul-util features
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -361,7 +354,6 @@ Feature: Check pgconsul-util features
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -412,102 +404,6 @@ Feature: Check pgconsul-util features
         And postgresql in container "postgresql3" was not rewinded
 
 
-    @pgconsul_util_switchover_reset
-    Scenario: Check pgconsul-util switchover reset works as expected
-        Given a "pgconsul" container common config
-        """
-            pgconsul.conf:
-                global:
-                    priority: 0
-                    use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
-                primary:
-                    change_replication_type: 'yes'
-                    primary_switch_checks: 1
-                replica:
-                    allow_potential_data_loss: 'no'
-                    primary_unavailability_timeout: 1
-                    primary_switch_checks: 1
-                    min_failover_timeout: 1
-                    primary_unavailability_timeout: 2
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
-        """
-        Given a following cluster with "zookeeper" with replication slots
-        """
-            postgresql1:
-                role: primary
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
-            postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
-            postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 3
-        """
-        When we gracefully stop "pgconsul" in container "postgresql1"
-        And we gracefully stop "pgconsul" in container "postgresql2"
-        And we gracefully stop "pgconsul" in container "postgresql3"
-        And we lock "/pgconsul/postgresql/alive/pgconsul_postgresql1_1.pgconsul_pgconsul_net" in zookeeper "zookeeper1"
-        And we lock "/pgconsul/postgresql/alive/pgconsul_postgresql2_1.pgconsul_pgconsul_net" in zookeeper "zookeeper1"
-        And we lock "/pgconsul/postgresql/alive/pgconsul_postgresql3_1.pgconsul_pgconsul_net" in zookeeper "zookeeper1"
-        And we lock "/pgconsul/postgresql/leader" in zookeeper "zookeeper1" with value "pgconsul_postgresql1_1.pgconsul_pgconsul_net"
-        And we run following command on host "postgresql1"
-        """
-        pgconsul-util switchover
-        """
-        Then command exit with return code "0"
-        And command result contains following output
-        """
-        scheduled
-        """
-        Then zookeeper "zookeeper1" has value "scheduled" for key "/pgconsul/postgresql/switchover/state"
-        And zookeeper "zookeeper1" has value "{'hostname': 'pgconsul_postgresql1_1.pgconsul_pgconsul_net', 'timeline': 1, 'destination': null}" for key "/pgconsul/postgresql/switchover/master"
-        When we run following command on host "postgresql1"
-        """
-        pgconsul-util switchover --reset
-        """
-        Then command exit with return code "0"
-        And command result contains following output
-        """
-        resetting ZK switchover nodes
-        """
-        Then zookeeper "zookeeper1" has value "failed" for key "/pgconsul/postgresql/switchover/state"
-        And zookeeper "zookeeper1" has value "{}" for key "/pgconsul/postgresql/switchover/master"
-        When we run following command on host "postgresql1"
-        """
-        pgconsul-util switchover --yes
-        """
-        Then command exit with return code "0"
-        And command result contains following output
-        """
-        The -y/--yes option is deprecated and will be removed soon
-        """
-        And command result contains following output
-        """
-        scheduled
-        """
-        Then zookeeper "zookeeper1" has value "scheduled" for key "/pgconsul/postgresql/switchover/state"
-        And zookeeper "zookeeper1" has value "{'hostname': 'pgconsul_postgresql1_1.pgconsul_pgconsul_net', 'timeline': 1, 'destination': null}" for key "/pgconsul/postgresql/switchover/master"
-        When we release lock "/pgconsul/postgresql/alive/pgconsul_postgresql1_1.pgconsul_pgconsul_net" in zookeeper "zookeeper1"
-        And we release lock "/pgconsul/postgresql/alive/pgconsul_postgresql2_1.pgconsul_pgconsul_net" in zookeeper "zookeeper1"
-        And we release lock "/pgconsul/postgresql/alive/pgconsul_postgresql3_1.pgconsul_pgconsul_net" in zookeeper "zookeeper1"
-        And we release lock "/pgconsul/postgresql/leader" in zookeeper "zookeeper1"
-        And we start "pgconsul" in container "postgresql1"
-        And we start "pgconsul" in container "postgresql2"
-        And we start "pgconsul" in container "postgresql3"
-        Then zookeeper "zookeeper1" has no value for key "/pgconsul/postgresql/switchover/state"
-        And zookeeper "zookeeper1" has no value for key "/pgconsul/postgresql/switchover/master"
-
     @pgconsul_util_initzk @pgconsul_util_initzk_test
     Scenario: Check pgconsul-util initzk --test works as expected
         Given a "pgconsul" container common config
@@ -518,7 +414,6 @@ Feature: Check pgconsul-util features
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -586,7 +481,6 @@ Feature: Check pgconsul-util features
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -647,7 +541,6 @@ Feature: Check pgconsul-util features
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -700,7 +593,6 @@ Feature: Check pgconsul-util features
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                     sync_replication_in_maintenance: 'no'
                 commands:
@@ -748,7 +640,6 @@ Feature: Check pgconsul-util features
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -802,7 +693,6 @@ Feature: Check pgconsul-util features
                     use_replication_slots: 'no'
                     postgres_timeout: 5
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -851,7 +741,6 @@ Feature: Check pgconsul-util features
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -886,58 +775,3 @@ Feature: Check pgconsul-util features
         Then zookeeper "zookeeper1" has key "/pgconsul/postgresql/all_hosts/pgconsul_postgresql1_1.pgconsul_pgconsul_net"
         And zookeeper "zookeeper1" doesn't have key "/pgconsul/postgresql/some_key"
         Then zookeeper "zookeeper1" has key "/pgconsul/other_cluster/other_key"
-
-
-    @pgconsul_util_failover_reset
-    Scenario: Check pgconsul-util failover reset works as expected
-        Given a "pgconsul" container common config
-        """
-            pgconsul.conf:
-                global:
-                    priority: 0
-                    use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
-                primary:
-                    change_replication_type: 'yes'
-                    primary_switch_checks: 1
-                replica:
-                    allow_potential_data_loss: 'no'
-                    primary_unavailability_timeout: 1
-                    primary_switch_checks: 1
-                    min_failover_timeout: 1
-                    primary_unavailability_timeout: 2
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
-        """
-        Given a following cluster with "zookeeper" with replication slots
-        """
-            postgresql1:
-                role: primary
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
-            postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
-            postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 3
-        """
-        When we set value "scheduled" for key "/pgconsul/postgresql/failover_state" in zookeeper "zookeeper1"
-        And we run following command on host "postgresql1"
-        """
-        pgconsul-util failover --reset
-        """
-        Then command exit with return code "0"
-        And command result contains following output
-        """
-        resetting ZK failover nodes
-        """
-        Then zookeeper "zookeeper1" has value "None" for key "/pgconsul/postgresql/failover_state"

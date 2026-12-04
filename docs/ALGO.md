@@ -1,5 +1,11 @@
 # PgConsul's algorithm of operation
 
+This page describes the former leader-lock algorithm. The HA protocol based on
+`cluster_state` is specified in [ADR-0005](../adr/ADR-0005-cluster-state-and-primary-authority.md),
+[ADR-0006](../adr/ADR-0006-safe-durability-membership-change.md),
+[ADR-0007](../adr/ADR-0007-safe-failover.md), and
+[ADR-0008](../adr/ADR-0008-safe-switchover.md).
+
 Further in the text, the terms primary and replica refer to PgConsul processes running on hosts with a Postgres primary and, accordingly, a replica.
 
 ## General work scenario
@@ -16,7 +22,6 @@ At the beginning of the iteration, PgConsul takes the following steps:
 Next, depending on the current Postgres role and settings, one of the functions is performed:
 
 * `primary_iter` is the primary in a HA cluster (it is the state of Postgres, not the possession of a `leader_lock`)
-* `single_node_primary_iter` is the primary in a non-HA (usually 1-node) cluster
 * `replica_iter' - replica in the HA cluster
 * `non_ha_replica_iter' - cascading replica
 * `dead_iter` - failed to get the current role, usually if Postgres is not available

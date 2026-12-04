@@ -73,11 +73,6 @@ class SsnInfo:
     def to_dict(self) -> tuple[str | None, str | None]:
         return (self.value, self.last_update)
 
-@dataclass(frozen=True, order=True)
-class ElectionVote:
-    lsn: int
-    priority: int
-
 @dataclass
 class ReplicaInfo(SparseRecord):
     pid: int = 0
@@ -108,6 +103,87 @@ class WalReceiverInfo(SparseRecord):
     slot_name: str = ''
     last_msg_receipt_time_msec: int = 0
     conninfo: str = ''
+    sender_host: str | None = None
+
+
+@dataclass(frozen=True)
+class PrimaryROHealthcheck:
+    state_id: str
+    primary: str
+    timeline: int
+    unreachable_since: float | None
+    checked_at: float
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> PrimaryROHealthcheck:
+        return cls(
+            state_id=data['state_id'], primary=data['primary'], timeline=data['timeline'],
+            unreachable_since=data['unreachable_since'], checked_at=data['checked_at'],
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            'state_id': self.state_id, 'primary': self.primary, 'timeline': self.timeline,
+            'unreachable_since': self.unreachable_since, 'checked_at': self.checked_at,
+        }
+
+
+@dataclass(frozen=True)
+class SwitchoverRequest:
+    request_id: str
+    status: str
+    timeout: float
+    source_primary: str | None
+    target_primary: str | None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> SwitchoverRequest:
+        return cls(
+            request_id=data['request_id'], status=data['status'], timeout=data['timeout'],
+            source_primary=data['source_primary'], target_primary=data['target_primary'],
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            'request_id': self.request_id, 'status': self.status, 'timeout': self.timeout,
+            'source_primary': self.source_primary, 'target_primary': self.target_primary,
+        }
+
+
+@dataclass(frozen=True)
+class FailoverVote:
+    state_id: str
+    valid: bool
+    timeline: int = 0
+    lsn: int = 0
+    next_timeline: int = 0
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> FailoverVote:
+        return cls(
+            state_id=data['state_id'], valid=data['valid'], timeline=data['timeline'],
+            lsn=data['lsn'], next_timeline=data['next_timeline'],
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            'state_id': self.state_id, 'valid': self.valid, 'timeline': self.timeline,
+            'lsn': self.lsn, 'next_timeline': self.next_timeline,
+        }
+
+
+@dataclass(frozen=True)
+class FailoverParticipant:
+    state_id: str
+    timeline: int
+    barrier: bool = False
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> FailoverParticipant:
+        return cls(state_id=data['state_id'], timeline=data['timeline'], barrier=data['barrier'])
+
+    def to_dict(self) -> dict[str, Any]:
+        return {'state_id': self.state_id, 'timeline': self.timeline, 'barrier': self.barrier}
 
 
 @dataclass
@@ -167,14 +243,13 @@ class SwitchoverPrimaryInfo(SparseRecord):
 @dataclass
 class ZkState:
     alive: bool = False
-    replics_info: ReplicaInfos | None = None
+    desired_primary: str | None = None
+    cluster_state_id: str | None = None
     last_failover_time: float | None = None
     last_switchover_time: float | None = None
     failover_state: str | None = None
     failover_must_be_reset: bool = False
     current_promoting_host: str | None = None
-    lock_holder: str | None = None
-    single_node: bool = False
     timeline: int | None = None
     switchover: SwitchoverPrimaryInfo | None = None
     switchover_candidate: str | None = None
@@ -183,21 +258,19 @@ class ZkState:
     maintenance: MaintenanceState = field(default_factory=MaintenanceState)
     last_leader: str | None = None
     lock_version: str | None = None
-    replics_info_written: bool | None = field(default=None, repr=False)
     synchronous_standby_names: dict[str, SsnInfo] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, object]:
         return {
             'alive': self.alive,
-            'replics_info': [row.to_dict() for row in self.replics_info] if self.replics_info is not None else None,
+            'desired_primary': self.desired_primary,
+            'cluster_state_id': self.cluster_state_id,
             'last_failover_time': self.last_failover_time,
             'last_switchover_time': self.last_switchover_time,
             'failover_state': self.failover_state,
             'failover_must_be_reset': self.failover_must_be_reset,
             'current_promoting_host': self.current_promoting_host,
             'lock_version': self.lock_version,
-            'lock_holder': self.lock_holder,
-            'single_node': self.single_node,
             'timeline': self.timeline,
             'switchover': self.switchover.to_dict() if self.switchover is not None else None,
             'switchover/candidate': self.switchover_candidate,
@@ -207,15 +280,3 @@ class ZkState:
             'last_leader': self.last_leader,
             'synchronous_standby_names': {host: info.to_dict() for host, info in self.synchronous_standby_names.items()},
         }
-
-@dataclass
-class SwitchoverPlan:
-    primary: str
-    timeline: int | None = None
-
-@dataclass
-class SwitchoverState:
-    progress: str | None = None
-    info: SwitchoverPrimaryInfo | None = None
-    failover: str | None = None
-    replicas: ReplicaInfos = field(default_factory=list)

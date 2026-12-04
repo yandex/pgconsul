@@ -88,7 +88,6 @@ def read_config(filename=None, options=None):
             'wals_to_upload': 20,
         },
         'primary': {
-            'change_replication_type': 'yes',
             'change_replication_metric': 'count,load',
             'overload_sessions_ratio': 75,
             'weekday_change_hours': '10-22',
@@ -112,6 +111,7 @@ def read_config(filename=None, options=None):
             # How long to wait for walreceiver to actually stop after emptying primary_conninfo + reload.
             # Startup applies SIGHUP asynchronously; if it does not stop the receiver in time, abort failover.
             'walreceiver_disable_timeout': 5,
+            'archive_restore_disable_timeout': 5,
         },
         'commands': {
             'promote': '/usr/lib/postgresql/10/bin/pg_ctl promote -D %p',

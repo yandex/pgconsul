@@ -10,7 +10,6 @@ Feature: Check maintenance mode
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                     sync_replication_in_maintenance: 'no'
                 commands:
@@ -42,7 +41,6 @@ Feature: Check maintenance mode
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                     sync_replication_in_maintenance: 'no'
                 commands:
@@ -80,7 +78,6 @@ Feature: Check maintenance mode
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -135,7 +132,6 @@ Feature: Check maintenance mode
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -184,9 +180,9 @@ Feature: Check maintenance mode
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                     sync_replication_in_maintenance: 'no'
+                    quorum_removal_delay: 120
                 replica:
                     allow_potential_data_loss: 'no'
                     primary_switch_checks: 1
@@ -212,17 +208,15 @@ Feature: Check maintenance mode
                         global:
                             priority: 1
         """
-        Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
-        Then container "postgresql2" is in quorum group
+        Then container "postgresql1" replication state is "sync"
         And container "postgresql2" is a replica of container "postgresql1"
         And container "postgresql3" is a replica of container "postgresql1"
         When we set value "enable" for key "/pgconsul/postgresql/maintenance" in zookeeper "zookeeper1"
-        And we wait "10.0" seconds
-        Then container "postgresql1" replication state is "async"
-        And  postgresql in container "postgresql1" has empty option "synchronous_standby_names"
+        Then zookeeper "zookeeper1" has value "enable" for key "/pgconsul/postgresql/maintenance/pgconsul_postgresql1_1.pgconsul_pgconsul_net"
+        And container "postgresql1" replication state is "async"
+        And postgresql in container "postgresql1" has empty option "synchronous_standby_names"
         When we set value "disable" for key "/pgconsul/postgresql/maintenance" in zookeeper "zookeeper1"
-        And we wait "10.0" seconds
-        Then container "postgresql2" is in quorum group
+        Then container "postgresql1" replication state is "sync"
 	@maintenance_primary
     Scenario: Node with current primary exists in maintenance
         Given a "pgconsul" container common config
@@ -233,7 +227,6 @@ Feature: Check maintenance mode
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                     sync_replication_in_maintenance: 'no'
                 replica:
@@ -282,7 +275,6 @@ Feature: Check maintenance mode
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                     sync_replication_in_maintenance: 'no'
                 replica:
@@ -314,7 +306,7 @@ Feature: Check maintenance mode
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then container "postgresql2" is in quorum group
         Then container "postgresql3" is in quorum group
-        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"
+        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/current_primary/replics_info"
         """
           - client_hostname: pgconsul_postgresql2_1.pgconsul_pgconsul_net
             state: streaming

@@ -732,21 +732,23 @@ class TestCheckWalreceiver:
         pg = _make_postgres()
         cur = MagicMock()
         cur.fetchall.return_value = [(1234,)]
-        with patch.object(pg, '_exec_query', return_value=cur):
-            assert pg.check_walreceiver() is True
+        with patch.object(pg, '_exec_query', return_value=cur) as query:
+            assert pg.check_walreceiver('upstream') is True
+        assert "sender_host = %(source)s" in query.call_args.args[0]
+        assert query.call_args.kwargs == {'source': 'upstream'}
 
     def test_returns_false_when_not_streaming(self):
         pg = _make_postgres()
         cur = MagicMock()
         cur.fetchall.return_value = []
         with patch.object(pg, '_exec_query', return_value=cur):
-            assert pg.check_walreceiver() is False
+            assert pg.check_walreceiver('upstream') is False
 
     def test_raises_on_connection_error(self):
         pg = _make_postgres()
         with patch.object(pg, '_exec_query', side_effect=PostgresConnectionError("db down")):
             with pytest.raises(PostgresConnectionError):
-                pg.check_walreceiver()
+                pg.check_walreceiver('upstream')
 
 
 class TestWaitForPrimaryRole:

@@ -51,9 +51,7 @@ def format_zk_state_for_log(zk_state: ZkState | None) -> str:
     timeline = zk_state.timeline
     lines.append('  Timeline: %s' % timeline)
 
-    # Leader lock (real key is 'lock_holder', not 'leader_lock_holder')
-    leader = zk_state.lock_holder
-    lines.append('  Leader lock: %s' % (leader or 'NONE'))
+    lines.append('  Desired primary: %s' % (zk_state.desired_primary or 'NONE'))
 
     # Maintenance
     maintenance = zk_state.maintenance
@@ -102,11 +100,6 @@ def format_zk_state_for_log(zk_state: ZkState | None) -> str:
     last_switchover_time = zk_state.last_switchover_time
     if last_switchover_time:
         lines.append('  Last switchover time: %s' % last_switchover_time)
-
-    # Single node mode
-    single_node = zk_state.single_node
-    if single_node:
-        lines.append('  Single node: %s' % single_node)
 
     # Last primary (real key is 'last_leader', not 'last_primary')
     last_primary = zk_state.last_leader

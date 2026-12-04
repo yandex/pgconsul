@@ -11,13 +11,14 @@ import yaml
 import socket
 import sys
 import logging
+import time
 
 from . import read_config, init_logging
 from .zk import create_zk, Zookeeper, ZookeeperException
 from . import helpers
-from . import utils
 from .types import ReplicaInfos
-from .exceptions import SwitchoverException, FailoverException, ResetException
+from .exceptions import ResetException
+from .switchover import create_switchover_request
 
 
 class ParseHosts(argparse.Action):
@@ -153,43 +154,57 @@ def switchover(opts, conf):
     """
     Perform planned switchover.
     """
+    if opts.reset:
+        print('switchover --reset is removed; use reset-all')
+        sys.exit(1)
+    if getattr(opts, 'switchover_action', None) == 'stop':
+        print('switchover stop: not implemented')
+        sys.exit(1)
     if opts.yes:
         logging.warning('The -y/--yes option is deprecated and will be removed soon')
-    try:
-        switch = utils.Switchover(
-            conf=conf, primary=opts.primary, timeline=opts.timeline, new_primary=opts.destination, timeout=opts.timeout, from_cli=True,
-        )
-        if opts.reset:
-            return switch.reset(force=True)
-        is_switchover_possible = switch.plan_switchover()
-        if not is_switchover_possible:
+    with create_zk(config=conf) as zk:
+        state = zk.get_cluster_state()
+        if state is None:
+            logging.error('Cluster state is not initialized')
             sys.exit(1)
-        plan = switch.plan()
-        logging.info('switchover %s (timeline: %s)', plan.primary, plan.timeline)
-        # perform returns False on soft-fail.
-        # right now it happens when an unexpected host has become
-        # the new primary instead of intended sync replica.
-        if not switch.is_possible():
-            logging.error('Switchover is impossible now.')
+        if opts.timeline is not None and opts.timeline != state.possible_write_configurations[-1].timeline:
+            logging.error('Requested timeline does not match cluster state')
             sys.exit(1)
-        if not switch.perform(opts.replicas, block=opts.block):
-            sys.exit(2)
-    except SwitchoverException as exc:
-        logging.error('unable to switchover: %s', exc)
-        sys.exit(1)
+        request_id = create_switchover_request(zk, opts.primary, opts.destination, opts.timeout)
+        if request_id is None:
+            logging.error('Another switchover request is active')
+            sys.exit(1)
+        logging.info('Switchover request %s created', request_id)
+        if not opts.block:
+            return
+        deadline = time.monotonic() + opts.timeout
+        while time.monotonic() < deadline:
+            request = zk.get_switchover_request()
+            if request is None or request[0].request_id != request_id:
+                logging.error('Switchover request was replaced')
+                sys.exit(2)
+            value = request[0]
+            if value.status in ('done', 'failed'):
+                current = zk.get_cluster_state()
+                if current is not None and current.operation.request_id != request_id and current.operation.phase != 'promoting':
+                    primary = current.desired_primary
+                    if value.target_primary is not None:
+                        completed = primary == value.target_primary
+                    else:
+                        source = value.source_primary or state.desired_primary
+                        completed = primary is not None and primary != source
+                    if completed:
+                        return
+                    logging.error('Switchover request %s ended with primary %s', request_id, primary)
+                    sys.exit(2)
+            time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
+        logging.error('Timed out waiting for switchover request %s', request_id)
+        sys.exit(2)
 
 
 def failover(opts, conf):
-    """
-    Operations during failover.
-    """
-    try:
-        fail = utils.Failover(conf=conf)
-        if opts.reset:
-            return fail.reset()
-    except FailoverException as exc:
-        logging.error('unable to reset failover state: %s', exc)
-        sys.exit(1)
+    print('failover --reset is removed; use reset-all')
+    sys.exit(1)
 
 
 def reset_all(opts, conf):
@@ -249,7 +264,9 @@ def _show_info(opts, conf):
     with create_zk(config=conf) as zk:
         state = zk.get_state()
         zk_state = state.to_dict()
-        zk_state['primary'] = zk_state.pop('lock_holder')  # rename field name to avoid misunderstandings
+        zk_state['primary'] = state.desired_primary
+        replics_info = zk.get_host_replics_info(state.desired_primary) if state.desired_primary else None
+        zk_state['replics_info'] = [row.to_dict() for row in replics_info] if replics_info is not None else None
         maintenance_path = zk.MAINTENANCE_PATH
         last_failover_path = zk.LAST_FAILOVER_TIME_PATH
     if state.maintenance.status is None:
@@ -261,7 +278,7 @@ def _show_info(opts, conf):
             'primary': zk_state['primary'],
             'last_failover_time': zk_state[last_failover_path],
             'maintenance': zk_state[maintenance_path],
-            'replics_info': _short_replica_infos(state.replics_info),
+            'replics_info': _short_replica_infos(replics_info),
         }
 
     db_state = _get_db_state(conf)
@@ -390,11 +407,11 @@ def parse_args():
         help='perform graceful switchover',
         description="""
         Perform graceful switchover of the current primary.
-        The default is to auto-detect its hostname and
-        timeline in ZK.
-        This behaviour can be overridden with options below.
+        The current primary and timeline come from cluster state.
+        Options below can check them or select the target.
         """,
     )
+    switch_arg.add_argument('switchover_action', nargs='?', choices=('stop',), help='stop switchover (not implemented)')
     switch_arg.add_argument('-d', '--destination', help='sets host where to switch', default=None, metavar='<fqdn>')
     switch_arg.add_argument(
         '-b', '--block', help='block until switchover completes or fails', default=False, action='store_true'
@@ -402,7 +419,7 @@ def parse_args():
     switch_arg.add_argument(
         '-t',
         '--timeout',
-        help='limit each step to this amount of seconds',
+        help='switchover timeout in seconds',
         type=int,
         default=60,
         metavar='<sec>',
@@ -410,38 +427,13 @@ def parse_args():
     switch_arg.add_argument(
         '-y', '--yes', help='deprecated; confirmation is assumed', default=False, action='store_true'
     )
-    switch_arg.add_argument(
-        '-r',
-        '--reset',
-        help='reset switchover state in ZK (potentially disruptive)',
-        default=False,
-        action='store_true',
-    )
-    switch_arg.add_argument(
-        '--replicas',
-        help='if in blocking mode, wait until this number of replicas become online',
-        type=int,
-        default=None,
-        metavar='<int>',
-    )
-    switch_arg.add_argument('--primary', help='override current primary hostname', default=None, metavar='<fqdn>')
-    switch_arg.add_argument('--timeline', help='override current primary timeline', default=None, metavar='<fqdn>')
+    switch_arg.add_argument('-r', '--reset', help='removed; use reset-all', action='store_true')
+    switch_arg.add_argument('--primary', help='expected current primary hostname', default=None, metavar='<fqdn>')
+    switch_arg.add_argument('--timeline', help='expected current primary timeline', type=int, metavar='<timeline>')
     switch_arg.set_defaults(action=switchover)
 
-    fail_arg = subarg.add_parser(
-        'failover',
-        help='operations on failover state',
-        description="""
-           Change state of current failover.
-           """,
-    )
-    fail_arg.add_argument(
-        '-r',
-        '--reset',
-        help='reset failover state in ZK (potentially disruptive)',
-        default=False,
-        action='store_true',
-    )
+    fail_arg = subarg.add_parser('failover', help='legacy reset command; use reset-all')
+    fail_arg.add_argument('-r', '--reset', help='removed; use reset-all', action='store_true')
     fail_arg.set_defaults(action=failover)
 
     reset_all_arg = subarg.add_parser('reset-all', help='reset all nodes except members')

@@ -1,10 +1,8 @@
 ### Configuration
 
-Pay special attention to the following:
-
-1. You can set up the `change_replication_type` and `change_replication_metric` parameters so that pgconsul does not change the replication type at all. Or, in the event of issues, it only degrades to asynchronous replication at daytime, while always performs synchronous replication at nighttime and weekends when the load is lower.
-
-2. The `allow_potential_data_loss` parameter assumes switching the primary even if none of the replicas is synchronous (i.e., with data loss). In this case, the replica with the older xlog position becomes a new primary.
+The primary's synchronous standby configuration follows the durability membership stored in ZooKeeper.
+With `sync_replication_in_maintenance = no`, the primary removes replicas from durability membership through a normal transition without waiting for `quorum_removal_delay`.
+`allow_potential_data_loss` allows a planned switchover candidate to exceed `max_allowed_switchover_lag_ms`.
 
 #### Sample configuration with a description
 
@@ -40,6 +38,9 @@ append_primary_conn_string = port=6432 dbname=postgres user=xxx password=xxx con
 
 # Timeout in seconds between main loop iterations (see above).
 iteration_timeout = 1
+
+# While ZooKeeper is unavailable, each synchronous commit probe is limited to iteration_timeout.
+# The primary closes its pooler after failed probes span primary_unavailability_timeout.
 
 # Zookeeper connection string
 zk_hosts = zk02d.some.net:2181,zk02e.some.net:2181,zk02g.some.net:2181
@@ -90,10 +91,6 @@ welcome_message =
 wals_to_upload = 20
 
 [primary]
-# Whether to change the replication type to synchronous (or asynchronous)
-# Only done if there is a lock in ZK.
-change_replication_type = yes
-
 # Criterion for changing the replication type:
 # 'count' means that replication becomes asynchronous if all replicas are down
 #           and synchronous if at least one replica is available.
@@ -120,6 +117,9 @@ primary_switch_checks = 3
 quorum_removal_delay = 0
 
 [replica]
+# Maximum best-effort wait for archive restore to apply the voting marker.
+archive_restore_disable_timeout = 5
+
 # Number of checks after which a synchronous replica becomes the primary.
 failover_checks = 3
 
@@ -151,6 +151,6 @@ debug_wal_barrier_wait_file =
 # Keep all PostgreSQL lifecycle commands under the same service manager.
 pg_start = sudo systemctl start postgresql-10
 pg_stop = sudo systemctl stop postgresql-10
-# Used for the first stop during switchover, before releasing the leader lock.
+# Used by the legacy switchover path.
 pg_stop_nowait = sudo systemctl stop --no-block postgresql-10
 ```

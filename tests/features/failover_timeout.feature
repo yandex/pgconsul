@@ -10,7 +10,6 @@ Feature: Testing min_failover_timeout setting
                     use_replication_slots: '<use_slots>'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -65,9 +64,9 @@ Feature: Testing min_failover_timeout setting
         Then zookeeper "zookeeper1" has one of holders "pgconsul_postgresql1_1.pgconsul_pgconsul_net,pgconsul_new_replica_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then one of the containers "postgresql1,new_replica" became a primary, and we remember it
         Then zookeeper "zookeeper1" has value "finished" for key "/pgconsul/postgresql/failover_state"
-        Then zookeeper "zookeeper1" has "1" values for key "/pgconsul/postgresql/replics_info"
+        Then zookeeper "zookeeper1" has "1" values for key "/pgconsul/postgresql/current_primary/replics_info"
         When we connect to network container "new_primary"
-        Then zookeeper "zookeeper1" has "2" values for key "/pgconsul/postgresql/replics_info"
+        Then zookeeper "zookeeper1" has "2" values for key "/pgconsul/postgresql/current_primary/replics_info"
 
     Examples: quorum replication <with_slots> slots, disconnect from network/connect to network
         | with_slots | use_slots |

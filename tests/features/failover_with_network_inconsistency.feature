@@ -16,7 +16,6 @@ Feature: Failover with network inconsistency
                     quorum_commit: 'yes'
                     use_lwaldump: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     change_replication_metric: 'count'
                     primary_switch_checks: 6
                 replica:
@@ -96,7 +95,6 @@ Feature: Failover with network inconsistency
                     quorum_commit: 'yes'
                     use_lwaldump: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     change_replication_metric: 'count'
                     primary_switch_checks: 6
                 replica:
@@ -198,7 +196,6 @@ Feature: Failover with network inconsistency
                     quorum_commit: 'yes'
                     use_lwaldump: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     change_replication_metric: 'count'
                     primary_switch_checks: 6
                 replica:

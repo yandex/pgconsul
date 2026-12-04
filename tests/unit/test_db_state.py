@@ -10,10 +10,12 @@ import pytest
 import psycopg2
 
 from src import helpers
+from src.cluster_state import ClusterState
 from src.main import Pgconsul
 from src.types import DbState, ZkState
 from src.pg import Postgres, PostgresConfig
 from src.zk import Zookeeper, ZookeeperConfig
+from src.zk_client import ZkNoNodeError
 from tests.unit.state_samples import DB_DEFAULTS, LEGACY_REPLICA_ROW
 
 
@@ -98,6 +100,7 @@ def zookeeper(zk_transport):
     client = zk_transport
     client.lock_version.return_value = None
     client.get.side_effect = data.get
+    client.get_with_version.side_effect = ZkNoNodeError('cluster_state')
     client.write.side_effect = lambda path, value, **kwargs: data.__setitem__(path, value)
     client.ensure_path.return_value = True
     client.exists.side_effect = lambda path: path in data
@@ -115,37 +118,9 @@ def consul(postgres, zookeeper, tmp_path, monkeypatch):
         welcome_message='', working_dir=str(tmp_path), pg_conn_failure_grace_period=10,
         quorum_commit=False, use_lwaldump=False, stream_from=None, iteration_timeout=0,
     )
-    return Pgconsul(config, postgres.db, zookeeper[0], MagicMock(), MagicMock(), MagicMock(), MagicMock())
+    return Pgconsul(config, postgres.db, zookeeper[0], MagicMock(), MagicMock())
 
 
-@pytest.mark.parametrize('replacement', [None, 'null', '{}', '{"timeline":"bad"}'])
-def test_disappearing_switchover_keeps_baseline_lock_and_actions(replacement, consul, zookeeper, zk_transport):
-    zk, data = zookeeper
-    hostname = helpers.get_hostname()
-    data.update({'timeline': '7', 'switchover/master': '{"hostname":"leader","timeline":7}',
-                 'switchover/state': 'candidate_found', 'switchover/candidate': hostname})
-    snapshot = zk.get_state()
-    holders = []
-    lock = zk_transport.make_lock.return_value
-    lock.contenders.side_effect = lambda: list(holders)
-    def acquire(**kwargs):
-        holders.append('host1')
-        data['switchover/master'] = replacement
-        return True
-    lock.acquire.side_effect = acquire
-    lock.release.side_effect = lambda: holders.clear() or True
-    consul.config.failure_name = None
-    consul.config.switchover_rollback_timeout = 0
-    consul._do_failover = MagicMock(return_value=False)
-    state = DbState(alive=True, role='replica', timeline=7, primary_fqdn='leader')
-    assert consul.replica_iter(state, snapshot) is False
-    if replacement in (None, 'null'):
-        assert holders == ['host1']
-        consul._do_failover.assert_not_called()
-    else:
-        assert holders == []
-        consul._do_failover.assert_called_once_with(old_primary=None)
-    assert data['switchover/state'] == 'candidate_found'
 
 
 @pytest.mark.parametrize('priority', [{}, {'priority': None}])
@@ -158,10 +133,8 @@ def test_historical_replica_row_survives_cache_and_zk_readers(postgres, zookeepe
     assert state.replics_info[0].to_dict() == row
     postgres.db.save_state(state)
     assert json.loads(cache.read_text())['replics_info'] == [row]
-    data['replics_info'] = json.dumps([row])
     data['all_hosts/leader/replics_info'] = json.dumps([row])
-    for replicas in (zk.get_replics_info(), zk.get_host_replics_info('leader'), zk.get_stream_source_replics_info('leader')):
-        assert replicas[0].to_dict() == row
+    assert zk.get_host_replics_info('leader')[0].to_dict() == row
 
 
 def test_unvalidated_timeline_survives_daemon_snapshot(consul, zookeeper):
@@ -322,7 +295,7 @@ def test_legacy_cache_status_and_real_cli_serializers(tmp_path, capsys, monkeypa
     payload = {'role': 'primary', 'wal_receiver': {'slot_name': None}, 'sessions_ratio': 23.5,
                'replication_state': ['async', None], 'replics_info': [{'application_name': 'cached'}]}
     (tmp_path / '.pgconsul_db_state.cache').write_text(json.dumps(payload))
-    zk_state = ZkState(alive=True, timeline=9, lock_version='42', replics_info=None)
+    zk_state = ZkState(alive=True, timeline=9, lock_version='42')
     conf = MagicMock()
     conf.get.return_value = str(tmp_path)
     with patch('src.cli.create_zk') as create_zk:
@@ -378,7 +351,10 @@ def test_diagnostic_strings_from_zk_reach_status_and_cli_without_rewriting_recor
         {'client_hostname': '', 'state': 'streaming'},
         {'client_hostname': 'replica.example', 'state': 'streaming'},
     ]
-    records['replics_info'] = json.dumps(rows)
+    records['all_hosts/leader/replics_info'] = json.dumps(rows)
+    records['cluster_state'] = ClusterState.initial('leader', 7, {'leader'}).to_json()
+    zk_transport.get_with_version.side_effect = None
+    zk_transport.get_with_version.return_value = (records['cluster_state'], 0)
     if leader is not None:
         records['last_leader'] = leader
     records.update({
@@ -403,7 +379,7 @@ def test_diagnostic_strings_from_zk_reach_status_and_cli_without_rewriting_recor
     status = json.loads((tmp_path / 'pgconsul.status').read_text())['zk_state']
     assert status['last_leader'] == leader
     assert status['synchronous_standby_names'] == expected_ssn
-    assert status['replics_info'] == rows
+    assert 'replics_info' not in status
 
     conf = MagicMock()
     conf.get.return_value = str(tmp_path)

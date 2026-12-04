@@ -12,7 +12,6 @@ Feature: Check that replicas change primary consecutively
                     election_timeout: 20
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
