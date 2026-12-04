@@ -83,7 +83,7 @@ class DurabilityManager:
         expected_ssn = ssn_for(target)
         if self.db.get_fresh_ssn() != expected_ssn:
             logging.info('Applying target SSN for durability transition: %s', expected_ssn or '(async)')
-            self.db.change_replication_type(expected_ssn)
+            self.db.set_ssn(expected_ssn)
             return False
         if not self.db.write_durability_barrier(state.state_id):
             return False

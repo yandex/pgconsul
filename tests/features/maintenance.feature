@@ -10,7 +10,6 @@ Feature: Check maintenance mode
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                     sync_replication_in_maintenance: 'no'
                 commands:
@@ -42,7 +41,6 @@ Feature: Check maintenance mode
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                     sync_replication_in_maintenance: 'no'
                 commands:
@@ -80,7 +78,6 @@ Feature: Check maintenance mode
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -135,7 +132,6 @@ Feature: Check maintenance mode
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -184,7 +180,6 @@ Feature: Check maintenance mode
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                     sync_replication_in_maintenance: 'no'
                 replica:
@@ -233,7 +228,6 @@ Feature: Check maintenance mode
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                     sync_replication_in_maintenance: 'no'
                 replica:
@@ -282,7 +276,6 @@ Feature: Check maintenance mode
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                     sync_replication_in_maintenance: 'no'
                 replica:

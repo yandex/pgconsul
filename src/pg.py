@@ -904,7 +904,7 @@ class Postgres(object):
 
         return helpers.await_for(await_func, self.config.postgres_timeout, await_message)
 
-    def change_replication_type(self, synchronous_standby_names):
+    def set_ssn(self, synchronous_standby_names):
         return self._alter_system_set_param('synchronous_standby_names', synchronous_standby_names)
 
     def ensure_pooler_started(self):

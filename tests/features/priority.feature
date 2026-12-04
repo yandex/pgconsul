@@ -6,7 +6,7 @@ Feature: Replicas priority
     # Test should expect postgresql3 as new master, not one of postgresql2 and postgresql3.
     # And than fix main code
     @wip
-    Scenario Outline: Asynchronous replica with higher priority promoted if replicas have same LSN
+    Scenario Outline: Replica with higher priority promoted if replicas have same LSN
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
@@ -15,7 +15,6 @@ Feature: Replicas priority
                     use_replication_slots: '<use_slots>'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'no'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'yes'
@@ -79,7 +78,6 @@ Feature: Replicas priority
                     use_replication_slots: '<use_slots>'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'

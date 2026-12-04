@@ -469,7 +469,7 @@ class Pgconsul:
                 self.db.pgpooler('stop')
             else:
                 self.db.ensure_pooler_started()
-            self.db.change_replication_type(expected_ssn)
+            self.db.set_ssn(expected_ssn)
             return True
         self.db.ensure_pooler_started()
         self._timings.stop('downtime')

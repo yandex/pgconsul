@@ -129,7 +129,7 @@ def state_consul(state_cluster, tmp_path):
     db.recovery_conf.return_value = 0
     db.get_database_cluster_state.return_value = 'in archive recovery'
     db.is_host_unreachable.return_value = False
-    db.change_replication_type.return_value = True
+    db.set_ssn.return_value = True
     zk = state_cluster.zk
     replication = ReplicationManager(
         ReplicationManagerConfig(100, 0.0, 'count', '0-0', '0-0', 100.0, 0.0, 0.0), db, zk,
