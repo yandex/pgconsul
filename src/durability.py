@@ -33,7 +33,25 @@ class DurabilityManager:
             ha_hosts = self.zk.get_ha_hosts(catch_except=False)
             current = state.possible_write_configurations[0]
             members = self.desired_members(current, db_state, set(ha_hosts or []))
-            self.start(state, members)
+            replication = db_state.replication_state
+            ssn_mismatch = replication is not None and (replication.synchronous_standby_names or '') != ssn_for(current)
+            if members != current.members or ssn_mismatch:
+                self.start(state, members)
+
+    def prepare_maintenance(self, state: ClusterState, hostname: str) -> bool:
+        if hostname != state.desired_primary:
+            return True
+        if state.operation.kind == 'durability_transition':
+            finished = self.progress(state)
+            return finished and not state.possible_write_configurations[-1].replicas
+        if state.operation.kind != 'idle':
+            # Maintenance pauses failover and switchover, so their configurations stay intact.
+            return True
+        current = state.possible_write_configurations[0]
+        if not current.replicas and self.db.get_fresh_ssn() == '':
+            return True
+        self.start(state, (hostname,))
+        return False
 
     def desired_members(self, current: WriteConfiguration, db_state: DbState, ha_hosts: set[str]) -> tuple[str, ...]:
         leases = set(self.zk.get_sync_quorum_hosts()) & ha_hosts
@@ -68,8 +86,7 @@ class DurabilityManager:
         if state.operation.kind != 'idle' or len(state.possible_write_configurations) != 1:
             return False
         source = state.possible_write_configurations[0]
-        if members == source.members:
-            return False
+        # An SSN repair uses the committed configuration as both source and target.
         target = WriteConfiguration(source.timeline, source.primary, members)
         return self.zk.cas_cluster_state(state, state.evolve(
             operation=Operation('durability_transition', 'in_progress'),

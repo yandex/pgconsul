@@ -1,7 +1,7 @@
 ### Configuration
 
 The primary's synchronous standby configuration follows the durability membership stored in ZooKeeper.
-`sync_replication_in_maintenance` controls whether synchronous replication stays enabled in maintenance mode.
+With `sync_replication_in_maintenance = no`, the primary removes replicas from durability membership through a normal transition without waiting for `quorum_removal_delay`.
 `allow_potential_data_loss` allows a planned switchover candidate to exceed `max_allowed_switchover_lag_ms`.
 
 #### Sample configuration with a description

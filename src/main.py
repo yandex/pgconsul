@@ -243,7 +243,7 @@ class Pgconsul:
                 logging.exception('Unexpected error during run_iteration')
         self.stop()
 
-    def update_maintenance_status(self, db_state: DbState, zk_state: ZkState):
+    def update_maintenance_status(self, db_state: DbState, zk_state: ZkState) -> bool:
         maintenance_status = self.zk.get_maintenance_status()  # can be None, 'enable', 'disable' or '' - if we catch race between two nodes on maintenance disable
         if maintenance_status == 'enable':
             # maintenance node exists with 'enable' value, we are in maintenance now
@@ -252,13 +252,16 @@ class Pgconsul:
             is_non_ha = self.config.stream_from is not None
             if is_non_ha:
                 logging.debug('We are non-ha replica, skipping any maintenance-related changes in ZK')
-                return
+                return True
 
             role = db_state.role
             db_alive = db_state.alive
             cluster_state = self.zk.get_cluster_state()
             db_timeline = self.db.get_primary_timeline() if role == 'primary' and db_alive and cluster_state is not None else db_state.timeline
             zk_timeline = zk_state.timeline
+            hostname = helpers.get_hostname()
+            if cluster_state is not None and cluster_state.desired_primary == hostname and cluster_state.operation.kind in ('idle', 'durability_transition'):
+                zk_timeline = max(zk_timeline or 0, cluster_state.possible_write_configurations[-1].timeline)
             if (
                 role == 'primary'
                 and db_alive
@@ -271,9 +274,7 @@ class Pgconsul:
                 )
                 self.db.pgpooler('stop')
                 self.db.stop_archiving_wal()
-                return
-            if role == 'primary' and cluster_state is None and self._update_replication_on_maintenance_enter() and not self._is_single_node:
-                return
+                return True
             # Write current ts to zk on maintenance enabled, it's be dropped on disable
             maintenance_ts = self.zk.get_maintenance_ts()
             if maintenance_ts is None:
@@ -283,6 +284,8 @@ class Pgconsul:
             primary_fqdn = db_state.primary_fqdn
             if current_primary is None and primary_fqdn is not None:
                 self.zk.write_maintenance_primary(primary_fqdn)
+            if role == 'primary' and cluster_state is not None and not self.config.sync_replication_in_maintenance:
+                return self._durability.prepare_maintenance(cluster_state, hostname)
         elif maintenance_status == 'disable' or maintenance_status == '':
             # maintenance node exists with 'disable' value, we are not in maintenance now
             # and should delete this node. We delete it recursively, we don't won't to wait
@@ -303,16 +306,7 @@ class Pgconsul:
             self.is_in_maintenance = False
         else:
             logging.error('ALARM: unexpected maintenance status, %s', maintenance_status)
-
-    def _update_replication_on_maintenance_enter(self):
-        if self.config.sync_replication_in_maintenance:
-            # It is allowed to have sync replication in maintenance here
-            return True
-        current_replication = self.db.get_replication_state()
-        if current_replication.mode == 'async':
-            # Ok, it is already async
-            return True
-        return self._replication_manager.change_replication_to_async()
+        return True
 
     def run_iteration(self, my_prio):
         logging.info('Start iteration on host: %s', helpers.get_hostname())
@@ -380,13 +374,14 @@ class Pgconsul:
             if logging.getLogger().isEnabledFor(logging.DEBUG):
                 logging.debug(format_zk_state_for_log(zk_state))
             helpers.write_status_file(db_state, zk_state, self.config.working_dir)
-            self.update_maintenance_status(db_state, zk_state)
+            maintenance_ready = self.update_maintenance_status(db_state, zk_state)
             self._zk_alive_refresh(role, db_state, zk_state)
             if db_state.replication_state is not None:
                 self.zk.write_ssn_on_changes(db_state.replication_state.synchronous_standby_names)
             if self.is_in_maintenance:
                 logging.warning('Cluster in maintenance mode')
-                self.zk.write_host_maintenance_enabled()
+                if maintenance_ready:
+                    self.zk.write_host_maintenance_enabled()
                 return None
         except ZookeeperException:
             logging.exception("Zookeeper exception while getting ZK state")
@@ -426,10 +421,9 @@ class Pgconsul:
             return
         self._refresh_quorum_lease(state, db_state, hostname)
         self._publish_persistent_host_state(state, db_state, hostname)
-        if self._manage_pooler_if_needed(state, db_state, hostname):
-            return
+        ssn_mismatch = self._manage_pooler_if_needed(state, db_state, hostname)
         self._failover.tick(state, db_state, hostname)
-        if db_state.role is not None:
+        if not ssn_mismatch and db_state.role is not None:
             self._switchover.tick(state, db_state, hostname)
         self._durability.tick(state, db_state, hostname)
         if db_state.role != 'primary':
@@ -469,7 +463,6 @@ class Pgconsul:
                 self.db.pgpooler('stop')
             else:
                 self.db.ensure_pooler_started()
-            self.db.change_replication_type(expected_ssn)
             return True
         self.db.ensure_pooler_started()
         self._timings.stop('downtime')
