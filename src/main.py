@@ -435,7 +435,7 @@ class Pgconsul:
         self._refresh_quorum_lease(state, db_state, hostname)
         if operation.kind == 'failover':
             if db_state.role is None:
-                self.zk.release_if_hold(self.zk.FAILOVER_MANAGER_LOCK_PATH)
+                self._failover.tick(state, db_state, hostname)
                 if not terminal_state or (db_state.connection_timed_out and not self._pg_conn_grace.should_act(db_state.running)):
                     return
                 if hostname == state.desired_primary:

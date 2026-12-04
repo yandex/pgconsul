@@ -30,6 +30,9 @@ class Failover:
     def tick(self, state: ClusterState, db_state: DbState, hostname: str) -> None:
         operation = state.operation
         if operation.kind == 'failover':
+            if db_state.role is None:
+                self.zk.release_if_hold(self.zk.FAILOVER_MANAGER_LOCK_PATH)
+                return
             if operation.phase == 'voting':
                 self._vote(state, db_state, hostname)
                 if hostname in operation.electorate and db_state.role == 'replica':
