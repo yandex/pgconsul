@@ -56,7 +56,7 @@ class SsnManager:
         """
         logging.info(f'ACTION. {start_msg}')
         
-        if self._db.set_ssn(standby_names):
+        if self._db.change_replication_type(standby_names):
             logging.info(success_msg)
             if not self._zk.write_ssn_on_changes(standby_names):
                 logging.warning('SSN applied to DB but failed to persist to ZK')

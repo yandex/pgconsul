@@ -250,7 +250,7 @@ class Failover:
         expected_ssn = ssn_for(target)
         if db_state.role == 'replica':
             if self.db.get_fresh_ssn() != expected_ssn:
-                self.db.set_ssn(expected_ssn)
+                self.db.change_replication_type(expected_ssn)
                 return
             # TODO: Verify that all WAL senders have applied the target SSN before promotion.
             self.db.promote()

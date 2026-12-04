@@ -115,7 +115,7 @@ class Switchover:
             self._finish_tuning_transition(state)
             return
         if self.db.get_fresh_ssn() != ssn_for(source):
-            self.db.set_ssn(ssn_for(source))
+            self.db.change_replication_type(ssn_for(source))
             return
         if not self.db.write_durability_barrier(state.state_id):
             return
@@ -130,7 +130,7 @@ class Switchover:
         target = state.possible_write_configurations[-1]
         expected = ssn_for(target)
         if self.db.get_fresh_ssn() != expected:
-            self.db.set_ssn(expected)
+            self.db.change_replication_type(expected)
             return
         if not self.db.write_durability_barrier(state.state_id):
             return
@@ -162,7 +162,7 @@ class Switchover:
                 self.db.resume_restoring_wal()
                 return
             if self.db.get_fresh_ssn() != expected_ssn:
-                self.db.set_ssn(expected_ssn)
+                self.db.change_replication_type(expected_ssn)
                 return
             connected = {
                 row.application_name for row in db_state.replics_info or [] if row.state == 'streaming'
@@ -185,7 +185,7 @@ class Switchover:
             self.db.pgpooler('stop')
             return
         if self.db.get_fresh_ssn() != expected_ssn:
-            self.db.set_ssn(expected_ssn)
+            self.db.change_replication_type(expected_ssn)
             return
         self.db.ensure_pooler_started()
         self.timings.stop('downtime')

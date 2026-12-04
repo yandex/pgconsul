@@ -84,18 +84,18 @@ class TestApplyAndPersist:
 
     def test_success_calls_db_and_zk(self):
         mgr, db, zk = _make_manager()
-        db.set_ssn.return_value = True
+        db.change_replication_type.return_value = True
 
         result = mgr.apply_and_persist('ANY 1(h1)', 'action', 'success')
 
         assert result is True
-        db.set_ssn.assert_called_once_with('ANY 1(h1)')
+        db.change_replication_type.assert_called_once_with('ANY 1(h1)')
         zk.write_ssn_on_changes.assert_called_once_with('ANY 1(h1)')
 
     def test_db_failure_returns_false_no_zk_write(self):
         """DB fails → False, ZK never written."""
         mgr, db, zk = _make_manager()
-        db.set_ssn.return_value = False
+        db.change_replication_type.return_value = False
 
         result = mgr.apply_and_persist('ANY 1(h1)', 'action', 'success')
 
@@ -105,18 +105,18 @@ class TestApplyAndPersist:
     def test_empty_ssn_async_mode(self):
         """Empty SSN string (async) is applied correctly."""
         mgr, db, zk = _make_manager()
-        db.set_ssn.return_value = True
+        db.change_replication_type.return_value = True
 
         result = mgr.apply_and_persist('', 'turning off sync', 'turned off sync')
 
         assert result is True
-        db.set_ssn.assert_called_once_with('')
+        db.change_replication_type.assert_called_once_with('')
         zk.write_ssn_on_changes.assert_called_once_with('')
 
     def test_zk_write_called_on_db_success(self):
         """write_ssn_on_changes is called once when DB call succeeds."""
         mgr, db, zk = _make_manager()
-        db.set_ssn.return_value = True
+        db.change_replication_type.return_value = True
 
         mgr.apply_and_persist('ANY 1(h1)', 'action', 'success')
 
@@ -125,7 +125,7 @@ class TestApplyAndPersist:
     def test_zk_write_not_called_on_db_failure(self):
         """write_ssn_on_changes is not called when DB call fails."""
         mgr, db, zk = _make_manager()
-        db.set_ssn.return_value = False
+        db.change_replication_type.return_value = False
 
         mgr.apply_and_persist('ANY 1(h1)', 'action', 'success')
 
