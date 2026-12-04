@@ -208,16 +208,6 @@ class TestFormatZkStateForLog(unittest.TestCase):
         result = format_zk_state_for_log(zk_state)
         self.assertIn('Last switchover time: 1234567890.0', result)
 
-    def test_single_node(self):
-        """Test single node mode"""
-        zk_state = ZkState(
-            timeline=1,
-            desired_primary='primary.example.com',
-            single_node=True,
-        )
-        result = format_zk_state_for_log(zk_state)
-        self.assertIn('Single node: True', result)
-
     def test_last_leader(self):
         """Test last leader (real key is 'last_leader', not 'last_primary')"""
         zk_state = ZkState(
@@ -261,7 +251,6 @@ class TestFormatZkStateForLog(unittest.TestCase):
             current_promoting_host=None,
             last_failover_time=1234567890.0,
             last_switchover_time=1234567891.0,
-            single_node=False,
             last_leader='old-primary.example.com',
             synchronous_standby_names={
                 'replica1.example.com': SsnInfo(value='replica1.example.com', last_update='1234567890.0'),
@@ -273,8 +262,6 @@ class TestFormatZkStateForLog(unittest.TestCase):
         self.assertIn('Desired primary: primary.example.com', result)
         self.assertIn('Last failover time: 1234567890.0', result)
         self.assertIn('Last switchover time: 1234567891.0', result)
-        # single_node: False is not displayed (only shown when True)
-        self.assertNotIn('Single node:', result)
         self.assertIn('Last primary: old-primary.example.com', result)
         self.assertIn('Synchronous standby names:', result)
 

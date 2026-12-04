@@ -92,9 +92,9 @@ def test_state_serialization_preserves_wire_format(state, payload):
 
 
 @pytest.mark.parametrize('state, overrides', [
-    (ZkState(), {'single_node': False, 'maintenance': {'status': None, 'ts': None}}),
-    (ZkState(switchover=SwitchoverPrimaryInfo(), single_node=False, maintenance=MaintenanceState()),
-     {'switchover': {'hostname': None, 'timeline': None, 'destination': None}, 'single_node': False, 'maintenance': {'status': None, 'ts': None}}),
+    (ZkState(), {'maintenance': {'status': None, 'ts': None}}),
+    (ZkState(switchover=SwitchoverPrimaryInfo(), maintenance=MaintenanceState()),
+     {'switchover': {'hostname': None, 'timeline': None, 'destination': None}, 'maintenance': {'status': None, 'ts': None}}),
     (ZkState(synchronous_standby_names={'host': SsnInfo(value='', last_update='123')}),
      {'synchronous_standby_names': {'host': ['', '123']}}),
 ])
@@ -104,7 +104,7 @@ def test_zk_state_has_fixed_wire_schema(state, overrides):
         'last_failover_time': None,
         'last_switchover_time': None, 'failover_state': None, 'failover_must_be_reset': False,
         'current_promoting_host': None, 'lock_version': None,
-        'single_node': False, 'timeline': None, 'switchover': None,
+        'timeline': None, 'switchover': None,
         'switchover/candidate': None, 'switchover/side_replicas': None, 'switchover/state': None,
         'maintenance': {'status': None, 'ts': None}, 'last_leader': None, 'synchronous_standby_names': {},
     }

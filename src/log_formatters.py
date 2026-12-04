@@ -101,11 +101,6 @@ def format_zk_state_for_log(zk_state: ZkState | None) -> str:
     if last_switchover_time:
         lines.append('  Last switchover time: %s' % last_switchover_time)
 
-    # Single node mode
-    single_node = zk_state.single_node
-    if single_node:
-        lines.append('  Single node: %s' % single_node)
-
     # Last primary (real key is 'last_leader', not 'last_primary')
     last_primary = zk_state.last_leader
     if last_primary:

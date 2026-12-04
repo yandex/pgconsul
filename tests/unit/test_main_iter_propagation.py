@@ -57,7 +57,6 @@ def _make_instance():
         election_loser_timeout=0,
     )
     inst._master_lost_ts = None
-    inst._is_single_node = False
     inst._slot_manager = MagicMock()
     inst._replication_manager = MagicMock()
     inst.last_zk_host_stat_write = 0.0

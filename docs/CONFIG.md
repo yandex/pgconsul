@@ -39,6 +39,9 @@ append_primary_conn_string = port=6432 dbname=postgres user=xxx password=xxx con
 # Timeout in seconds between main loop iterations (see above).
 iteration_timeout = 1
 
+# While ZooKeeper is unavailable, each synchronous commit probe is limited to iteration_timeout.
+# The primary closes its pooler after failed probes span primary_unavailability_timeout.
+
 # Zookeeper connection string
 zk_hosts = zk02d.some.net:2181,zk02e.some.net:2181,zk02g.some.net:2181
 

@@ -77,7 +77,6 @@ class Zookeeper(object):
     HOST_REPLICATION_SOURCES = 'replication_sources'
     TIMINGS_PATH = 'timing/%s'
 
-    SINGLE_NODE_PATH = 'is_single_node'
 
     FAILOVER_VOTE_PATH = 'election_vote/%s'
 
@@ -373,7 +372,6 @@ class Zookeeper(object):
             failover_must_be_reset=self.exists_path(self.FAILOVER_MUST_BE_RESET),
             current_promoting_host=self.get(self.CURRENT_PROMOTING_HOST),
             lock_version=self._zk_client.lock_version(self._lockpath),
-            single_node=self.is_single_node(),
             timeline=self.get(self.TIMELINE_INFO_PATH, preproc=int),
             switchover=self.get_switchover_primary_info(),
             switchover_candidate=self.get(self.SWITCHOVER_CANDIDATE),
@@ -800,36 +798,6 @@ class Zookeeper(object):
     def write_host_prio(self, prio, hostname=None) -> bool:
         """Persist priority for hostname (current host if None)."""
         return self.noexcept_write(self._get_host_prio_path(hostname), prio, need_lock=False)
-
-    # === Single-node status methods ===
-
-    def is_single_node(self) -> bool:
-        """Return True if the single-node marker exists in ZK."""
-        return self.exists_path(self.SINGLE_NODE_PATH)
-
-    def set_single_node(self) -> None:
-        """Mark cluster as single-node in ZK."""
-        self.ensure_path(self.SINGLE_NODE_PATH)
-
-    def clear_single_node(self) -> None:
-        """Remove single-node marker from ZK."""
-        self.delete(self.SINGLE_NODE_PATH)
-
-    def update_single_node_status(self, role: str) -> bool | None:
-        """Update single-node marker in ZK. Returns new status, or None on error."""
-        if role == 'primary':
-            ha_hosts = self.get_ha_hosts()
-            if ha_hosts is None:
-                logging.error('Failed to update single node status because of empty ha host list.')
-                return None
-            is_single = len(ha_hosts) == 1
-            if is_single:
-                self.set_single_node()
-            else:
-                self.clear_single_node()
-            return is_single
-        else:
-            return self.is_single_node()
 
     # === Simple primary switch tracking ===
 

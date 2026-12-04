@@ -24,7 +24,6 @@ def _make_instance() -> Pgconsul:
     instance.notifier = MagicMock()
     instance._pg_conn_grace = MagicMock()
     instance._replication_manager = MagicMock()
-    instance._is_single_node = False
     instance.is_in_maintenance = False
     instance.is_rewind_flag_set = MagicMock(return_value=False)
     instance.update_maintenance_status = MagicMock()
@@ -138,6 +137,7 @@ def test_run_iteration_fences_primary_or_detached_replica_when_zk_read_fails(sta
     state_consul.config.close_detached_after = 10
     state_consul.db.get_state.return_value = DbState(alive=role is not None, role=role)
     state_consul.db.get_replication_state.return_value = ReplicationState('sync', 'ANY 1(replica)')
+    state_consul.db.probe_write_quorum.return_value = False
     cluster.records['maintenance'] = 'enable'
     before = dict(cluster.records)
 

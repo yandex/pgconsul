@@ -24,13 +24,12 @@ def test_status_file_keeps_nested_records_and_ssn_pairs(tmp_path):
         'maintenance': {'status': None, 'ts': None},
         'switchover': {'hostname': None, 'timeline': None, 'destination': None}, 'switchover/state': None,
         'switchover/side_replicas': [], 'last_leader': 'old',
-        'single_node': False,
         'synchronous_standby_names': {'host1': ['ANY 1 (host2)', '123.0']},
     }
     state = ZkState(
         alive=True, timeline=7, maintenance=MaintenanceState(),
         switchover=SwitchoverPrimaryInfo(), switchover_state=None,
-        switchover_side_replicas=[], last_leader='old', single_node=False,
+        switchover_side_replicas=[], last_leader='old',
         synchronous_standby_names={'host1': SsnInfo(value='ANY 1 (host2)', last_update='123.0')},
     )
     with patch('src.helpers.time.time', return_value=1234.5):

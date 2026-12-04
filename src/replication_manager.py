@@ -31,7 +31,7 @@ class ReplicationManager:
         self._db = db
         self._zk = _zk
         self._ssn = SsnManager(db, _zk)
-        self._zk_fail_timestamp: float | None = None
+        self._quorum_unavailable_since: float | None = None
         self._async_waiting_timestamp: float | None = None
         # Choose removal strategy based on configuration
         my_hostname = helpers.get_hostname()
@@ -47,11 +47,8 @@ class ReplicationManager:
         # Track previous quorum state to detect changes
         self._previous_quorum: list | None = None
 
-    def drop_zk_fail_timestamp(self):
-        """
-        Reset fail timestamp flag
-        """
-        self._zk_fail_timestamp = None
+    def reset_quorum_unavailability(self) -> None:
+        self._quorum_unavailable_since = None
 
     def init_zk(self):
         if not self._zk.ensure_quorum_path():
@@ -118,39 +115,24 @@ class ReplicationManager:
         return 'sync'
 
 
-    def should_close(self) -> bool:
-        """
-        Check if we are safe to stay open on zk conn loss.
+    def should_close(self) -> bool | None:
+        """Return True to close, False to open, or None while waiting for quorum."""
+        try:
+            if self._db.get_replication_state().mode == 'async' or self._db.probe_write_quorum():
+                self.reset_quorum_unavailability()
+                return False
+        except PostgresConnectionError:
+            logging.warning('Cannot check write quorum because PostgreSQL is unavailable', exc_info=True)
 
-        Raises:
-            PostgresConnectionError: propagates to run_iteration() (ADR-0002 §1).
-        """
-        if self._zk_fail_timestamp is None:
-            self._zk_fail_timestamp = time.time()
-        info = self._db.get_replics_info(cast(str, self._db.role))
-        should_wait = False
-        for replica in info:
-            if int(cast(int, replica.require('reply_time_ms'))) / 1000 < self._zk_fail_timestamp:
-                should_wait = True
-        if should_wait:
-            time.sleep(self._config.primary_unavailability_timeout)
-            info = self._db.get_replics_info(cast(str, self._db.role))
-
-        connected = sum(x.require('sync_state') == 'quorum' and int(cast(int, x.require('reply_time_ms'))) / 1000 > self._zk_fail_timestamp for x in info)
-        repl_state = self._db.get_replication_state()
-        if repl_state.mode == 'async':
-            return False
-        elif repl_state.mode == 'sync':
-            expected = int(cast(str, repl_state.synchronous_standby_names).split('(')[0].split(' ')[1])
-            logging.info(
-                'Probably connect to ZK lost, check the need to close. '
-                'Expected replicas num: %s, connected replicas(quorum) num %s',
-                expected,
-                connected,
-            )
-            return connected < expected
-        else:
-            raise RuntimeError(f'Unexpected replication state: {repl_state}')
+        now = time.monotonic()
+        if self._quorum_unavailable_since is None:
+            self._quorum_unavailable_since = now
+        unavailable_for = now - self._quorum_unavailable_since
+        logging.info('Write quorum has been unavailable for %.1f of %.1f seconds',
+                     unavailable_for, self._config.primary_unavailability_timeout)
+        if unavailable_for >= self._config.primary_unavailability_timeout:
+            return True
+        return None
 
     def update_replication_type(self, db_state: DbState, ha_replics):
         """

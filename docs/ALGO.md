@@ -22,7 +22,6 @@ At the beginning of the iteration, PgConsul takes the following steps:
 Next, depending on the current Postgres role and settings, one of the functions is performed:
 
 * `primary_iter` is the primary in a HA cluster (it is the state of Postgres, not the possession of a `leader_lock`)
-* `single_node_primary_iter` is the primary in a non-HA (usually 1-node) cluster
 * `replica_iter' - replica in the HA cluster
 * `non_ha_replica_iter' - cascading replica
 * `dead_iter` - failed to get the current role, usually if Postgres is not available

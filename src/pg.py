@@ -102,6 +102,8 @@ class Postgres(object):
 
     DISABLED_ARCHIVE_COMMAND = '/bin/false'
     DISABLED_RESTORE_COMMAND = '/bin/false'
+    _DURABILITY_BARRIER_TABLE_DDL = """CREATE TABLE IF NOT EXISTS public.pgconsul_durability_barrier
+        (singleton boolean PRIMARY KEY CHECK (singleton), state_id text NOT NULL)"""
     LOCAL_CONNECT_TIMEOUT_INITIAL = 1
     LOCAL_CONNECT_TIMEOUT_MAX = 10
 
@@ -109,6 +111,7 @@ class Postgres(object):
         self.config = config
         self._cmd_manager = cmd_manager
         self.conn_local: psycopg2.extensions.connection | None = None
+        self._pending_quorum_probe: psycopg2.extensions.cursor | None = None
         self._wals_to_upload = self.config.wals_to_upload
         self.role: str | None = None
         self.pgdata = ''
@@ -1050,6 +1053,60 @@ class Postgres(object):
         finally:
             cur.close()
 
+    def _finish_pending_quorum_probe(self, deadline: float) -> bool:
+        cursor = self._pending_quorum_probe
+        if cursor is None:
+            return True
+        try:
+            wait_async_operation(cursor.connection, deadline)
+        except TimeoutError:
+            return False
+        except (psycopg2.Error, OSError):
+            logging.debug('Previous quorum probe connection was lost', exc_info=True)
+        cursor.connection.close()
+        self._pending_quorum_probe = None
+        return True
+
+    def probe_write_quorum(self) -> bool:
+        """Check whether fresh WAL can commit before the iteration deadline."""
+        deadline = time.monotonic() + self.config.iteration_timeout
+        if not self._finish_pending_quorum_probe(deadline) or time.monotonic() >= deadline:
+            return False
+        conn = None
+        try:
+            conn = psycopg2.connect(self.config.conn_string, async_=True)
+            wait_async_operation(conn, deadline)
+            cursor = conn.cursor()
+            # Release barrier table locks before waiting for synchronous commit.
+            # Rolling back the savepoint leaves its WAL in the outer transaction.
+            cursor.execute(f'''
+                BEGIN;
+                SET LOCAL synchronous_commit = on;
+                SET LOCAL client_min_messages = warning;
+                SAVEPOINT quorum_probe;
+                {self._DURABILITY_BARRIER_TABLE_DDL};
+                INSERT INTO public.pgconsul_durability_barrier AS barrier (singleton, state_id)
+                    VALUES (true, '00000000-0000-0000-0000-000000000000')
+                    ON CONFLICT (singleton) DO UPDATE SET state_id = barrier.state_id;
+                ROLLBACK TO SAVEPOINT quorum_probe;
+                COMMIT;
+            ''')
+            try:
+                wait_async_operation(conn, deadline)
+            except TimeoutError:
+                # The backend may still wait for SyncRep after the client deadline.
+                self._pending_quorum_probe = cursor
+                conn = None
+                return False
+            # A canceled SyncRep wait can return COMMIT with a warning.
+            return cursor.statusmessage == 'COMMIT' and not conn.notices and time.monotonic() <= deadline
+        except (psycopg2.Error, OSError):
+            logging.debug('Write quorum probe failed', exc_info=True)
+            return False
+        finally:
+            if conn is not None:
+                conn.close()
+
     def write_durability_barrier(self, state_id: str) -> bool:
         """Commit a synchronous WAL barrier without blocking the main iteration indefinitely."""
         deadline = time.monotonic() + self.config.postgres_timeout
@@ -1061,8 +1118,7 @@ class Postgres(object):
             statements = (
                 ('BEGIN', None),
                 ('SET LOCAL synchronous_commit = on', None),
-                ('''CREATE TABLE IF NOT EXISTS public.pgconsul_durability_barrier
-                    (singleton boolean PRIMARY KEY CHECK (singleton), state_id text NOT NULL)''', None),
+                (self._DURABILITY_BARRIER_TABLE_DDL, None),
                 ('TRUNCATE TABLE public.pgconsul_durability_barrier', None),
                 ('INSERT INTO public.pgconsul_durability_barrier (singleton, state_id) VALUES (true, %s)', (state_id,)),
                 ('COMMIT', None),
