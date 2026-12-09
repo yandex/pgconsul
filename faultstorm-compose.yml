@@ -3,11 +3,8 @@ version: '2.2'
 services:
   zookeeper1:
     build:
-      context: ./docker/zookeeper
-      args:
-        - VERSION=${ZK_VERSION}
-        - FAULTSTORM_REPO=${FAULTSTORM_REPO}
-        - FAULTSTORM_COMMIT=${FAULTSTORM_COMMIT}
+      context: .
+      dockerfile: docker/zookeeper/Dockerfile
     privileged: true
     hostname: pgconsul_zookeeper1_1
     domainname: pgconsul_pgconsul_net
@@ -15,16 +12,15 @@ services:
     init: true
     labels:
       faultstorm.dc: "dc1"
+    volumes:
+     - ./docker/faultstorm/process_freezer.supervisor.conf:/etc/supervisor/conf.d/process_freezer.conf:ro
     networks:
       pgconsul_net:
         ipv4_address: 192.168.233.10
   zookeeper2:
     build:
-      context: ./docker/zookeeper
-      args:
-        - VERSION=${ZK_VERSION}
-        - FAULTSTORM_REPO=${FAULTSTORM_REPO}
-        - FAULTSTORM_COMMIT=${FAULTSTORM_COMMIT}
+      context: .
+      dockerfile: docker/zookeeper/Dockerfile
     privileged: true
     hostname: pgconsul_zookeeper2_1
     domainname: pgconsul_pgconsul_net
@@ -32,16 +28,15 @@ services:
     init: true
     labels:
       faultstorm.dc: "dc2"
+    volumes:
+     - ./docker/faultstorm/process_freezer.supervisor.conf:/etc/supervisor/conf.d/process_freezer.conf:ro
     networks:
       pgconsul_net:
         ipv4_address: 192.168.233.11
   zookeeper3:
     build:
-      context: ./docker/zookeeper
-      args:
-        - VERSION=${ZK_VERSION}
-        - FAULTSTORM_REPO=${FAULTSTORM_REPO}
-        - FAULTSTORM_COMMIT=${FAULTSTORM_COMMIT}
+      context: .
+      dockerfile: docker/zookeeper/Dockerfile
     privileged: true
     hostname: pgconsul_zookeeper3_1
     domainname: pgconsul_pgconsul_net
@@ -49,11 +44,15 @@ services:
     init: true
     labels:
       faultstorm.dc: "dc3"
+    volumes:
+     - ./docker/faultstorm/process_freezer.supervisor.conf:/etc/supervisor/conf.d/process_freezer.conf:ro
     networks:
       pgconsul_net:
         ipv4_address: 192.168.233.12
   backup1:
-    build: ./docker/backup
+    build:
+      context: .
+      dockerfile: docker/backup/Dockerfile
     hostname: pgconsul_backup1_1
     domainname: pgconsul_pgconsul_net
     init: true
@@ -62,10 +61,8 @@ services:
         ipv4_address: 192.168.233.13
   postgresql1:
     build:
-      context: ./docker/pgconsul
-      args:
-        - FAULTSTORM_REPO=${FAULTSTORM_REPO}
-        - FAULTSTORM_COMMIT=${FAULTSTORM_COMMIT}
+      context: .
+      dockerfile: docker/pgconsul/Dockerfile
     privileged: true
     hostname: pgconsul_postgresql1_1
     domainname: pgconsul_pgconsul_net
@@ -74,7 +71,9 @@ services:
     labels:
       faultstorm.dc: "dc1"
     volumes:
+     - .:/repo
      - ./docker/pgconsul/pg_resetup.supervisor.conf:/etc/supervisor/conf.d/pg_resetup.conf:ro
+     - ./docker/faultstorm/process_freezer.supervisor.conf:/etc/supervisor/conf.d/process_freezer.conf:ro
      - ./docker/faultstorm/pgconsul_faultstorm.conf:/etc/pgconsul.conf:ro
     extra_hosts:
      - "pgconsul_postgresql2_1.pgconsul_pgconsul_net:192.168.233.15"
@@ -88,10 +87,8 @@ services:
         ipv4_address: 192.168.233.14
   postgresql2:
     build:
-      context: ./docker/pgconsul
-      args:
-        - FAULTSTORM_REPO=${FAULTSTORM_REPO}
-        - FAULTSTORM_COMMIT=${FAULTSTORM_COMMIT}
+      context: .
+      dockerfile: docker/pgconsul/Dockerfile
     privileged: true
     hostname: pgconsul_postgresql2_1
     domainname: pgconsul_pgconsul_net
@@ -100,7 +97,9 @@ services:
     labels:
       faultstorm.dc: "dc2"
     volumes:
+     - .:/repo
      - ./docker/pgconsul/pg_resetup.supervisor.conf:/etc/supervisor/conf.d/pg_resetup.conf:ro
+     - ./docker/faultstorm/process_freezer.supervisor.conf:/etc/supervisor/conf.d/process_freezer.conf:ro
      - ./docker/faultstorm/pgconsul_faultstorm.conf:/etc/pgconsul.conf:ro
     extra_hosts:
      - "pgconsul_postgresql1_1.pgconsul_pgconsul_net:192.168.233.14"
@@ -114,10 +113,8 @@ services:
         ipv4_address: 192.168.233.15
   postgresql3:
     build:
-      context: ./docker/pgconsul
-      args:
-        - FAULTSTORM_REPO=${FAULTSTORM_REPO}
-        - FAULTSTORM_COMMIT=${FAULTSTORM_COMMIT}
+      context: .
+      dockerfile: docker/pgconsul/Dockerfile
     privileged: true
     hostname: pgconsul_postgresql3_1
     domainname: pgconsul_pgconsul_net
@@ -126,7 +123,9 @@ services:
     labels:
       faultstorm.dc: "dc3"
     volumes:
+     - .:/repo
      - ./docker/pgconsul/pg_resetup.supervisor.conf:/etc/supervisor/conf.d/pg_resetup.conf:ro
+     - ./docker/faultstorm/process_freezer.supervisor.conf:/etc/supervisor/conf.d/process_freezer.conf:ro
      - ./docker/faultstorm/pgconsul_faultstorm.conf:/etc/pgconsul.conf:ro
     extra_hosts:
      - "pgconsul_postgresql1_1.pgconsul_pgconsul_net:192.168.233.14"
@@ -140,7 +139,8 @@ services:
         ipv4_address: 192.168.233.16
   faultstorm:
     build:
-      context: ./docker/faultstorm
+      context: .
+      dockerfile: docker/faultstorm/Dockerfile
       args:
         - FAULTSTORM_REPO=${FAULTSTORM_REPO}
         - FAULTSTORM_COMMIT=${FAULTSTORM_COMMIT}

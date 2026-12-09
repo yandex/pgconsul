@@ -1,13 +1,7 @@
-FROM pgconsulbase:latest
-ENV LEIN_ROOT 1
-RUN apt-get -qq update && apt-get install libjna-java \
-        gnuplot \
-        wget && \
-    cp /var/lib/dist/test_ssh_key /root/.ssh/id_rsa && \
-    chmod 600 /root/.ssh/id_rsa && \
-    wget https://codeberg.org/leiningen/leiningen/raw/branch/stable/bin/lein -O /usr/bin/lein && \
-    chmod +x /usr/bin/lein && \
-    cp -r /var/lib/dist/docker/jepsen/jepsen /root/ && \
-    cd /root/jepsen && \
-    lein install && \
-    lein deps
+FROM pgconsul:base
+
+# Dependencies are already in ~/.m2 from the base image, re-copying the sources
+# keeps test changes out of the base layer.
+COPY docker/jepsen/jepsen /root/jepsen
+
+RUN chmod +x /root/jepsen/run.sh

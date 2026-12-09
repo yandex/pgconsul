@@ -246,8 +246,7 @@ def step_cluster(context, lock_type, with_slots):
     if lock_type == 'zookeeper':
         # Find all zookeepers in compose and start it
         for name, service_config in context.compose['services'].items():
-            image_type = helpers.build_config_get_path(service_config['build'])
-            if not image_type.endswith('zookeeper'):
+            if helpers.build_config_get_type(service_config['build']) != 'zookeeper':
                 continue
             zk_names.append(name)
             context.execute_steps(
@@ -393,11 +392,11 @@ def step_container_with_config(context, cont_type, name):
 
     # Check that image type is correct
     build = docker_config.pop('build')
-    image_type = helpers.build_config_get_path(build)
-    assert image_type.endswith(cont_type), (
+    image_type = helpers.build_config_get_type(build)
+    assert image_type == cont_type, (
         'invalid container type, '
         'expected "{cont_type}", docker-compose.yml has '
-        'build "{build}"'.format(cont_type=cont_type, build=image_type)
+        'build "{build}"'.format(cont_type=cont_type, build=build)
     )
 
     # Pop keys that will be changed
@@ -451,13 +450,6 @@ def step_container_with_config(context, cont_type, name):
 
     container.start()
     container.reload()
-
-    if cont_type == 'pgconsul':
-        container.exec_run("/usr/local/bin/generate_certs.sh")
-        container.exec_run("/usr/local/bin/supervisorctl restart pgconsul")
-    elif cont_type == 'zookeeper':
-        container.exec_run("/usr/local/bin/generate_certs.sh")
-        container.exec_run("/usr/local/bin/supervisorctl restart zookeeper")
 
 
 @given('a replication slot "(?P<slot_name>[a-zA-Z0-9_-]+)" in container "(?P<name>[a-zA-Z0-9_-]+)"')
