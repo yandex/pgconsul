@@ -10,7 +10,6 @@ Feature: Check switchover
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 3
                 replica:
                     allow_potential_data_loss: 'no'
@@ -91,7 +90,6 @@ Feature: Check switchover
                     switchover_rollback_timeout: 5
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 3
                 replica:
                     allow_potential_data_loss: 'no'
@@ -143,7 +141,6 @@ Feature: Check switchover
                     priority: 0
                     use_replication_slots: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 3
                 replica:
                     allow_potential_data_loss: 'no'

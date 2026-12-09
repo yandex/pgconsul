@@ -14,11 +14,13 @@ from typing import Callable, List, Optional
 
 from kazoo.client import KazooClient, KazooState
 from kazoo.exceptions import (
+    BadVersionError,
     ConnectionClosedError,
     KazooException,
     LockTimeout,
     NodeExistsError,
     NoNodeError,
+    RolledBackError,
     SessionExpiredError,
 )
 from kazoo.handlers.threading import KazooTimeoutError, SequentialThreadingHandler
@@ -344,17 +346,38 @@ class ZkClient(object):
         except (KazooException, KazooTimeoutError) as e:
             raise ZkClientError(e)
 
-    def lock_version(self, path) -> str | None:
-        """Return min lock sequence or None. Encapsulates '__' split. Raises ZkClientError."""
+    def get_with_version(self, path: str) -> tuple[str, int]:
         try:
-            children = self._client.get_children(self._resolve_path(path))
-        except NoNodeError:
-            return None
+            data, stat = self._client.get(self._resolve_path(path))
+            return data.decode('utf-8'), stat.version
+        except NoNodeError as e:
+            raise ZkNoNodeError(e)
+        except SessionExpiredError as e:
+            raise ZkSessionExpiredError(e)
         except (KazooException, KazooTimeoutError) as e:
             raise ZkClientError(e)
-        if not children:
-            return None
-        return min(child.split('__')[-1] for child in children)
+
+    def create_if_absent(self, path: str, data: str) -> bool:
+        try:
+            self._client.create(self._resolve_path(path), value=data.encode(), makepath=True)
+            return True
+        except NodeExistsError:
+            return False
+        except SessionExpiredError as e:
+            raise ZkSessionExpiredError(e)
+        except (KazooException, KazooTimeoutError) as e:
+            raise ZkClientError(e)
+
+    def set_if_version(self, path: str, data: str, version: int) -> bool:
+        try:
+            self._client.set(self._resolve_path(path), data.encode(), version=version)
+            return True
+        except (BadVersionError, NoNodeError):
+            return False
+        except SessionExpiredError as e:
+            raise ZkSessionExpiredError(e)
+        except (KazooException, KazooTimeoutError) as e:
+            raise ZkClientError(e)
 
     def write(self, path, data, makepath=True):
         """Set-or-create write via kazoo_write_zk_value.
@@ -415,6 +438,40 @@ class ZkClient(object):
             return True
         except (KazooException, KazooTimeoutError) as e:
             raise ZkClientError(e)
+
+    def write_transaction(
+        self, writes: list[tuple[str, str, int | None]], *, check: tuple[str, int | None] | None = None,
+    ) -> bool:
+        """Create or replace znodes atomically, with an optional version or absence check."""
+        try:
+            transaction = self._client.transaction()
+            if check is not None:
+                path, version = check
+                full_path = self._resolve_path(path)
+                if version is None:
+                    # Check absence without leaving a znode behind.
+                    transaction.create(full_path)
+                    transaction.delete(full_path)
+                else:
+                    transaction.check(full_path, version=version)
+            for path, data, version in writes:
+                full_path = self._resolve_path(path)
+                if version is None:
+                    transaction.create(full_path, data.encode())
+                else:
+                    transaction.set_data(full_path, data.encode(), version=version)
+
+            results = transaction.commit()
+            for result in results:
+                if isinstance(result, (BadVersionError, NoNodeError, NodeExistsError)):
+                    return False
+                if isinstance(result, KazooException) and not isinstance(result, RolledBackError):
+                    raise result
+            return not any(isinstance(result, RolledBackError) for result in results)
+        except SessionExpiredError as e:
+            raise ZkSessionExpiredError(e) from e
+        except (KazooException, KazooTimeoutError) as e:
+            raise ZkClientError(e) from e
 
     # === Lock recipes ===
 

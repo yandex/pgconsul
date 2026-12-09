@@ -57,8 +57,9 @@ main.py ──► Zookeeper (Domain) ──► ZkClient (Infra) ──► KazooC
 2. Строгий API `Zookeeper` преобразует `ZkClientError` в `ZookeeperException`, а явно мягкий API
    (`noexcept_*`, `try_*`, `catch_except`) может вернуть резервное значение. Для новых операций
    строгий API используется по умолчанию.
-3. Утечки `ZkClientError` из `get_lock_contenders(catch_except=False)` и `release_lock()` —
-   технический долг. `@helpers.return_none_on_error` разрешён только у `noexcept_get()`.
+3. В рабочем цикле `run_iteration()` обрабатывает `ZookeeperException`. Защита отсоединённого
+   хоста применяется при потере связи, затем pgconsul проверяет соединение и при необходимости
+   переподключается. `@helpers.return_none_on_error` разрешён только у `noexcept_get()`.
 
 ### §4. Правило размещения нового кода
 
@@ -73,8 +74,8 @@ main.py ──► Zookeeper (Domain) ──► ZkClient (Infra) ──► KazooC
 ### §5. Владение переподключением
 
 - `ZkClient.reconnect()` пересоздаёт соединение с backoff и не управляет блокировками.
-- `Zookeeper.reconnect()` освобождает зарегистрированные handles, очищает реестр и после
-  переподключения создаёт handle для `PRIMARY_LOCK_PATH`; остальные создаются лениво.
+- `Zookeeper.reconnect()` освобождает зарегистрированные handles и очищает реестр перед
+  переподключением. Новые handles создаются по мере обращения к блокировкам.
 
 ---
 

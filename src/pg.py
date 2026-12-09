@@ -9,12 +9,13 @@ import json
 import logging
 from functools import partial
 import os
-import signal
+import shlex
 import selectors
 import socket
 import struct
 import time
 from typing import Callable
+from uuid import uuid4
 
 import psycopg2
 from psycopg2.sql import SQL, Identifier
@@ -75,7 +76,6 @@ def wait_async_operation(conn, deadline: float) -> None:
 @dataclass
 class PostgresConfig:
     conn_string: str
-    use_lwaldump: bool
     working_dir: str
     recovery_filepath: str
     use_replication_slots: bool
@@ -100,6 +100,8 @@ class Postgres(object):
 
     DISABLED_ARCHIVE_COMMAND = '/bin/false'
     DISABLED_RESTORE_COMMAND = '/bin/false'
+    _DURABILITY_BARRIER_TABLE_DDL = """CREATE TABLE IF NOT EXISTS public.pgconsul_durability_barrier
+        (singleton boolean PRIMARY KEY CHECK (singleton), state_id text NOT NULL)"""
     LOCAL_CONNECT_TIMEOUT_INITIAL = 1
     LOCAL_CONNECT_TIMEOUT_MAX = 10
 
@@ -107,6 +109,7 @@ class Postgres(object):
         self.config = config
         self._cmd_manager = cmd_manager
         self.conn_local: psycopg2.extensions.connection | None = None
+        self._pending_quorum_probe: psycopg2.extensions.cursor | None = None
         self._wals_to_upload = self.config.wals_to_upload
         self.role: str | None = None
         self.pgdata = ''
@@ -165,6 +168,20 @@ class Postgres(object):
 
     def get_timeline(self):
         return self._get_data_from_control_file('Latest checkpoint.s TimeLineID', preproc=int, log=False)
+
+    def get_primary_timeline(self) -> int:
+        wal_file = self._exec_query('SELECT pg_walfile_name(pg_current_wal_lsn())').fetchone()[0]
+        return int(wal_file[:8], 16)
+
+    def get_next_local_timeline(self, current: int) -> int:
+        history_ids = [current]
+        for name in os.listdir(os.path.join(self.pgdata, 'pg_wal')):
+            if len(name) == 16 and name.endswith('.history'):
+                try:
+                    history_ids.append(int(name[:8], 16))
+                except ValueError:
+                    continue
+        return max(history_ids) + 1
 
     def get_database_cluster_state(self):
         return self._get_data_from_control_file('Database cluster state')
@@ -532,7 +549,7 @@ class Postgres(object):
         """
         query = """SELECT pid, status, slot_name,
                    COALESCE(1000*EXTRACT(epoch FROM last_msg_receipt_time), 0)::bigint AS last_msg_receipt_time_msec,
-                   conninfo FROM pg_stat_wal_receiver"""
+                   conninfo, sender_host FROM pg_stat_wal_receiver"""
         result = self._get(query)
         if result:
             return WalReceiverInfo.from_dict(result[0])
@@ -560,48 +577,25 @@ class Postgres(object):
         max_sessions = self._exec_query('SHOW max_connections;').fetchone()[0]
         return (cur / int(max_sessions)) * 100
 
-    def lwaldump(self):
-        """Protected from kill -9 postgres"""
-        query = """SELECT pg_wal_lsn_diff(
-                public.lwaldump(),
-                '0/00000000')::bigint"""
-        return self._exec_query(query).fetchone()[0]
+    def lwaldump_with_timeline(self) -> tuple[int, int]:
+        query = """SELECT timeline, pg_wal_lsn_diff(flush_lsn, '0/00000000')::bigint
+                   FROM public.lwaldump_with_timeline()"""
+        timeline, lsn = self._exec_query(query).fetchone()
+        return int(timeline), int(lsn)
 
-    def get_wal_receive_lsn(self):
-        """Get WAL receive LSN as an integer offset.
+    def get_fresh_ssn(self) -> str:
+        self.reconnect()
+        return self._get_param_value('synchronous_standby_names')
 
-        Raises:
-            PostgresConnectionError: if the DB connection is lost.
-        """
-        if self.config.use_lwaldump:
-            return self.lwaldump()
-        query = """SELECT pg_wal_lsn_diff(
-                pg_last_wal_receive_lsn(),
-                '0/00000000')::bigint"""
-        return self._exec_query(query).fetchone()[0]
-
-    def check_walsender(self, replics_info: ReplicaInfos, holder_fqdn):
-        """Check walsender in sync state and sync holder is same."""
-        if not replics_info:
-            return True
-        holder_app_name = helpers.app_name_from_fqdn(holder_fqdn)
-        for replica in replics_info:
-            if replica.require('sync_state') == 'sync' and replica.require('application_name') != holder_app_name:
-                logging.warning('It seems sync replica and sync replica holder are different. Killing walsender.')
-                try:
-                    os.kill(int(replica.require('pid')), signal.SIGTERM)
-                except (ValueError, ProcessLookupError, PermissionError) as exc:
-                    logging.error('Failed to kill walsender: %s', repr(exc))
-                break
-        return True
-
-    def check_walreceiver(self) -> bool:
-        """Check if walreceiver is running via pg_stat_wal_receiver.
+    def check_walreceiver(self, source: str) -> bool:
+        """Check whether walreceiver is streaming from the given source.
 
         Raises:
             PostgresConnectionError: if the DB connection is lost.
         """
-        cur = self._exec_query('SELECT pid FROM pg_stat_wal_receiver WHERE status = \'streaming\'')
+        cur = self._exec_query(
+            "SELECT pid FROM pg_stat_wal_receiver WHERE status = 'streaming' AND sender_host = %(source)s", source=source
+        )
         return bool(cur.fetchall())
 
     def is_ready_for_pg_rewind(self):
@@ -639,6 +633,16 @@ class Postgres(object):
         primary_fqdn = helpers.extract_host(self._get_param_value('primary_conninfo'))
         logging.debug('Primary FQDN: %s', primary_fqdn)
         return primary_fqdn or self.recovery_conf('get_primary')
+
+    def get_configured_primary_fqdn(self) -> str | None:
+        return helpers.extract_host(self._get_param_value('primary_conninfo'))
+
+    def repoint_replica_to(self, hostname: str) -> bool | None:
+        """Return the reload result, or None if generating recovery.conf failed."""
+        if self.recovery_conf('create', hostname) != 0:
+            return None
+        self._exec_query('ALTER SYSTEM RESET primary_conninfo')
+        return self.reload()
 
     def recovery_conf(self, action, primary_host=None) -> str | None:
         """
@@ -870,17 +874,23 @@ class Postgres(object):
     def change_replication_type(self, synchronous_standby_names):
         return self._alter_system_set_param('synchronous_standby_names', synchronous_standby_names)
 
-    def ensure_pooler_started(self):
+    def ensure_pooler_started(self) -> bool:
+        """Return whether a start or stop action succeeded."""
         pooler_port_available, pooler_service_running = self.pgpooler('status')
         if pooler_service_running and not pooler_port_available:
             logging.warning('Service alive, but pooler not accepting connections, restarting.')
-            self.pgpooler('stop')
-            self.pgpooler('start')
-            logging.info('Pooler restarted successfully')
+            stopped = self.pgpooler('stop')
+            started = self.pgpooler('start')
+            if started:
+                logging.info('Pooler restarted successfully')
+            return stopped or started
         elif not pooler_service_running:
             logging.info('Pooler not running, starting it')
-            self.pgpooler('start')
-            logging.info('Pooler started successfully')
+            started = self.pgpooler('start')
+            if started:
+                logging.info('Pooler started successfully')
+            return started
+        return False
 
     def ensure_archive_mode(self):
         archive_mode = self._get_param_value('archive_mode')
@@ -906,14 +916,28 @@ class Postgres(object):
     def resume_archiving_wal(self):
         return self._alter_system_set_param('archive_command', reset=True)
 
-    def stop_archiving_wal_stopped(self):
-        return self._alter_system_stopped('archive_command', self.DISABLED_ARCHIVE_COMMAND)
+    def disable_archive_restore_for_vote(self, timeout: float) -> bool:
+        marker = os.path.join(self.config.working_dir, '.pgconsul_restore_command_marker')
+        marker_tmp = marker + '.tmp'
+        token = str(uuid4())
+        command = f'echo {shlex.quote(token)} > {shlex.quote(marker_tmp)} && mv -f {shlex.quote(marker_tmp)} {shlex.quote(marker)}; false'
+        if not self._alter_system_set_param('restore_command', command):
+            return False
 
-    def stop_restoring_wal(self):
-        return self._alter_system_set_param('restore_command', self.DISABLED_RESTORE_COMMAND)
+        def marker_matches() -> bool:
+            try:
+                with open(marker) as marker_file:
+                    return marker_file.read().strip() == token
+            except FileNotFoundError:
+                return False
+
+        return helpers.await_for(marker_matches, timeout, 'archive restore command marker')
 
     def resume_restoring_wal(self):
         return self._alter_system_set_param('restore_command', reset=True)
+
+    def restore_command_is_vote_marker(self) -> bool:
+        return '.pgconsul_restore_command_marker' in self._get_param_value('restore_command')
 
     def ensure_restoring_wal(self):
         restore_command = self._get_param_value('restore_command')
@@ -932,39 +956,6 @@ class Postgres(object):
                 config[key.strip()] = value.lstrip().lstrip('\'').rstrip('\'')
         return config
 
-    #
-    # We do it with writing to file and not with ALTER SYSTEM command since
-    # PostgreSQL is stopped when this method is called.
-    # We are not afraid of future rewriting postgresql.auto.conf with ALTER
-    # SYSTEM command since this change is temporary.
-    #
-    def _alter_system_stopped(self, param, set_value):
-        """
-        Set param to value while PostgreSQL is stopped.
-        Method should be called only with stopped PostgreSQL.
-        """
-        try:
-            logging.info(f'ACTION. Setting {param} to {set_value} in postgresql.auto.conf')
-            config = self._get_postgresql_auto_conf()
-            current_file = os.path.join(self.pgdata, 'postgresql.auto.conf')
-            new_file = os.path.join(self.pgdata, 'postgresql.auto.conf.new')
-            old_value = config.get(param)
-            if old_value == set_value:
-                logging.debug(f'Param {param} already has value {set_value} in postgresql.auto.conf')
-                return True
-            logging.debug(f'Changing {param} from {old_value} to {set_value} in postgresql.auto.conf')
-            config[param] = set_value
-            with open(new_file, 'w') as fobj:
-                fobj.write('# Do not edit this file manually!\n')
-                fobj.write('# It will be overwritten by the ALTER SYSTEM command.\n')
-                for key, value in config.items():
-                    fobj.write(f'{key} = \'{value}\'\n')
-            os.replace(new_file, current_file)
-            return True
-        except Exception:
-            logging.exception('Error writing PostgreSQL config file')
-            return False
-
     def checkpoint(self, query=None):
         """Perform checkpoint.
 
@@ -977,21 +968,91 @@ class Postgres(object):
             query = 'CHECKPOINT'
         return self._exec_without_result(query)
 
-    def write_wal_barrier(self):
-        """Flush preceding WAL on a synchronous standby."""
-        cur = self._create_cursor()
+    def write_wal_barrier(self, state_id: str) -> bool:
+        """Write a WAL marker for the cluster state and wait for synchronous commit."""
+        deadline = time.monotonic() + self.config.postgres_timeout
+        conn = None
         try:
-            cur.execute('BEGIN')
-            cur.execute('SET LOCAL synchronous_commit = on')
-            cur.execute('CREATE TABLE IF NOT EXISTS public.pgconsul_wal_barrier (id integer)')
-            cur.execute('TRUNCATE public.pgconsul_wal_barrier')
-            cur.execute('INSERT INTO public.pgconsul_wal_barrier (id) VALUES (1)')
-            cur.execute('COMMIT')
-        except psycopg2.OperationalError as exc:
-            self.close()
-            raise PostgresConnectionError(str(exc)) from exc
+            conn = psycopg2.connect(self.config.conn_string, async_=True)
+            wait_async_operation(conn, deadline)
+            cursor = conn.cursor()
+            statements = (
+                ('BEGIN', None),
+                ('SET LOCAL synchronous_commit = on', None),
+                ('SET LOCAL client_min_messages = warning', None),
+                (self._DURABILITY_BARRIER_TABLE_DDL, None),
+                ('TRUNCATE TABLE public.pgconsul_durability_barrier', None),
+                ('INSERT INTO public.pgconsul_durability_barrier (singleton, state_id) VALUES (true, %s)', (state_id,)),
+                ('COMMIT', None),
+            )
+            for query, params in statements:
+                cursor.execute(query, params)
+                wait_async_operation(conn, deadline)
+            # A canceled SyncRep wait can return COMMIT with a warning.
+            if cursor.statusmessage == 'COMMIT' and not conn.notices and time.monotonic() <= deadline:
+                return True
+            logging.warning('WAL barrier did not return a confirmed synchronous commit')
+            return False
+        except (psycopg2.Error, TimeoutError, OSError):
+            logging.warning('WAL barrier did not complete and its commit status is unknown', exc_info=True)
+            return False
         finally:
-            cur.close()
+            if conn is not None:
+                conn.close()
+
+    def _finish_pending_quorum_probe(self, deadline: float) -> bool:
+        cursor = self._pending_quorum_probe
+        if cursor is None:
+            return True
+        try:
+            wait_async_operation(cursor.connection, deadline)
+        except TimeoutError:
+            return False
+        except (psycopg2.Error, OSError):
+            logging.debug('Previous quorum probe connection was lost', exc_info=True)
+        cursor.connection.close()
+        self._pending_quorum_probe = None
+        return True
+
+    def probe_write_quorum(self) -> bool:
+        """Check whether fresh WAL can commit before the iteration deadline."""
+        deadline = time.monotonic() + self.config.iteration_timeout
+        if not self._finish_pending_quorum_probe(deadline) or time.monotonic() >= deadline:
+            return False
+        conn = None
+        try:
+            conn = psycopg2.connect(self.config.conn_string, async_=True)
+            wait_async_operation(conn, deadline)
+            cursor = conn.cursor()
+            # Release barrier table locks before waiting for synchronous commit.
+            # Rolling back the savepoint leaves its WAL in the outer transaction.
+            cursor.execute(f'''
+                BEGIN;
+                SET LOCAL synchronous_commit = on;
+                SET LOCAL client_min_messages = warning;
+                SAVEPOINT quorum_probe;
+                {self._DURABILITY_BARRIER_TABLE_DDL};
+                INSERT INTO public.pgconsul_durability_barrier AS barrier (singleton, state_id)
+                    VALUES (true, '00000000-0000-0000-0000-000000000000')
+                    ON CONFLICT (singleton) DO UPDATE SET state_id = barrier.state_id;
+                ROLLBACK TO SAVEPOINT quorum_probe;
+                COMMIT;
+            ''')
+            try:
+                wait_async_operation(conn, deadline)
+            except TimeoutError:
+                # The backend may still wait for SyncRep after the client deadline.
+                self._pending_quorum_probe = cursor
+                conn = None
+                return False
+            # A canceled SyncRep wait can return COMMIT with a warning.
+            return cursor.statusmessage == 'COMMIT' and not conn.notices and time.monotonic() <= deadline
+        except (psycopg2.Error, OSError):
+            logging.debug('Write quorum probe failed', exc_info=True)
+            return False
+        finally:
+            if conn is not None:
+                conn.close()
 
     def start_postgresql(self, timeout=60):
         """
@@ -1010,11 +1071,7 @@ class Postgres(object):
         return self.get_postgresql_status() == 0
 
     def stop_postgresql(self, timeout=60, wait=True):
-        """
-        Stop PG server on current host
-
-        If synchronous replication is ON, but sync replica is dead, then we aren't able to stop PG.
-        """
+        """Stop PostgreSQL using the configured command. Fast shutdown interrupts synchronous commit waits."""
         return self._cmd_manager.stop_postgresql(timeout, self.pgdata, wait=wait)
 
     def is_replaying_wal(self, check_time):
@@ -1095,10 +1152,6 @@ class Postgres(object):
         self._alter_system_set_param('primary_conninfo', reset=True)
         self.reload()
 
-    def _wal_receiver_timeout(self) -> int:
-        cursor = self._exec_query("SELECT setting::int/1000 from pg_settings where name = 'wal_receiver_timeout';")
-        return int(cursor.fetchone()[0])
-
     def is_wal_receiver_disabled(self) -> bool:
         return self._get_param_value('primary_conninfo') == ''
 
@@ -1160,7 +1213,6 @@ def build_postgres_config(config: RawConfigParser) -> PostgresConfig:
     """Build PostgresConfig from the 'global' section of an INI config."""
     return PostgresConfig(
         conn_string=config.get('global', 'local_conn_string'),
-        use_lwaldump=config.getboolean('global', 'use_lwaldump') or config.getboolean('global', 'quorum_commit'),
         working_dir=config.get('global', 'working_dir'),
         recovery_filepath=config.get('global', 'recovery_conf_rel_path'),
         use_replication_slots=config.getboolean('global', 'use_replication_slots'),

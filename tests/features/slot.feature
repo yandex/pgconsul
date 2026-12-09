@@ -10,7 +10,6 @@ Feature: Replication slots
                     use_replication_slots: 'yes'
                     drop_slot_countdown: 10
                 primary:
-                    change_replication_type: 'no'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'yes'
@@ -38,14 +37,14 @@ Feature: Replication slots
                         global:
                             priority: 1
         """
-        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"
+        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/current_primary/replics_info"
         """
           - client_hostname: pgconsul_postgresql2_1.pgconsul_pgconsul_net
             state: streaming
-            sync_state: async
+            sync_state: quorum
           - client_hostname: pgconsul_postgresql3_1.pgconsul_pgconsul_net
             state: streaming
-            sync_state: async
+            sync_state: quorum
         """
         Then container "postgresql1" has following replication slots
         """
@@ -62,6 +61,8 @@ Feature: Replication slots
         """
         When we stop container "postgresql1"
         Then we remember which of "postgresql2,postgresql3" became primary as "new_primary" and the other as "new_replica"
+        When we start container "postgresql1"
+        Then container "postgresql1" is a replica of container "new_primary"
         Then container "new_primary" has following replication slots
         """
           - slot_name: pgconsul_postgresql1_1_pgconsul_pgconsul_net

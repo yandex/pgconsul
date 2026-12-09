@@ -10,7 +10,6 @@ Feature: Targeted switchover
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 3
                 replica:
                     allow_potential_data_loss: 'no'
@@ -65,7 +64,6 @@ Feature: Targeted switchover
                     postgres_timeout: 20
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 3
                 replica:
                     allow_potential_data_loss: 'no'

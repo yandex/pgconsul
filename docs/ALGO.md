@@ -1,99 +1,21 @@
 # PgConsul's algorithm of operation
 
-Further in the text, the terms primary and replica refer to PgConsul processes running on hosts with a Postgres primary and, accordingly, a replica.
+`cluster_state` in ZooKeeper records the desired primary, the current operation, and the possible write configurations. A write configuration identifies the primary, WAL timeline, and members used to calculate the write quorum. PgConsul updates the cluster state by comparing its ZooKeeper version before writing a new revision. See [ADR-0005](../adr/ADR-0005-cluster-state-and-primary-authority.md).
 
-## General work scenario
+## Iteration
 
-PgConsul performs the main work in a loop by calling the 'run_iteration` function.
-At the beginning of the iteration, PgConsul takes the following steps:
+1. Read the status of local PostgreSQL and ZooKeeper.
+2. Refresh the host's alive lock and publish its observed `synchronous_standby_names`. Then handle maintenance and skip the rest of the iteration while maintenance is active.
+3. If PostgreSQL is down, use the same recovery handler for HA hosts and cascading replicas. The handler waits for PostgreSQL to reach a terminal state and for any applicable connection grace period, then starts the desired primary. During failover voting other hosts wait. During promotion they wait until the target is reachable as primary before rejoining it.
+4. An HA primary initializes missing or uninitialized cluster state. Otherwise, check primary authority, refresh quorum membership, and publish host state before handling failover, switchover, or a durability transition. A cluster-state CAS attempt ends the step so the next iteration can read fresh state. During switchover promotion, replicas still turn to the target while it waits for its write quorum. In idle, the primary checks SSN and reconciles the pooler before starting a new operation.
+5. A host configured with `stream_from` waits for an initialized cluster state before following its upstream or falling back to the desired primary. If PostgreSQL is still running as the desired primary on that host, PgConsul starts failover before switching to cascading replication.
 
-* determines the current `role` of the Postgres instance on its host
-* loads the cluster status from the database (`db_state')
-* loads the cluster state from ZK (`zk_state')
-* captures `alive_lock` in ZK for its host (`_zk_alive_refresh')
-* checks the `maintenance` status
+When a host loses its ZooKeeper connection, PgConsul applies the connection-loss policy for its local role and retries the connection. For a synchronous primary outside maintenance, the policy checks whether a fresh WAL transaction can still commit with the configured standbys.
 
-Next, depending on the current Postgres role and settings, one of the functions is performed:
+Enabling maintenance advances the ZooKeeper version of cluster state. A durability change, failover, or switchover based on an earlier version then loses its compare-and-set. With `sync_replication_in_maintenance = no`, the current primary can finish a recorded durability transition and apply a primary-only write configuration during maintenance.
 
-* `primary_iter` is the primary in a HA cluster (it is the state of Postgres, not the possession of a `leader_lock`)
-* `single_node_primary_iter` is the primary in a non-HA (usually 1-node) cluster
-* `replica_iter' - replica in the HA cluster
-* `non_ha_replica_iter' - cascading replica
-* `dead_iter` - failed to get the current role, usually if Postgres is not available
+## Changes to the cluster
 
-### The primary's work scenario (`primary_iter')
-
-#### Capturing the `leader_lock`
-
-In a normally running cluster, the primary must hold the `leader_lock'.
-
-Therefore, first of all, PgConsul finds out whether it is necessary to release the lock (and return as a replica), this may be the case:
-
-* the primary should become a cascading replica (`stream_from` appeared in the settings)
-* the primary tried to make a `rewind` and failed (it's strange that it's in `primary_iter')
-* another host is already being promoted (`current_promoting_host` is set to ZK)
-
-Either capture the lock if no one is holding it and the Postgres timeline matches the one recorded in ZK, or if there is no more recent primary. This may be the case, for example, with PgConsul reconnections/restarts.
-
-Captures the `leader_lock', if this fails, it returns to the cluster as a replica.
-
-Creates/deletes the necessary replication slots (is it strange that it's so early?).
-
-Saves the current state of `db_state` to ZK (there will be `zk_state` on the trace. iterations)
-
-Handles an incomplete failover/switchover: if the current host was supposed to become the primary, it simply cleans the data in ZK, otherwise it returns as a replica to the cluster.
-
-#### Fixing problems
-
-By this point, it is clear that the current host is the legitimate primary.
-Therefore, PgConsul fixes the remaining problems, bringing the cluster to the "correct" state for this primary.
-
-Starts the Pooler if it is not running.
-
-Enables WAL archiving if it has been disabled.
-
-#### Changing the replication type
-
-PgConsul controls the type of replication used (`async`/`sync`/`quorum`), downgrading it to `async` if necessary. This is necessary so that the primary remains available in case of replica failure (degradation 2=>1 host).
-
-PgConsul calculates a list of live HA replicas:
-* those that hold `alive_lock`
-* do replicate, those are visible in `pg_stat_replication` as `sync/quorum` (`_get_needed_replication_type`)
-
-If it is a number:
-* `> 0` - only those who actually replicate are recorded in `synchronous_standby_names`.
-* `= 0` - switches Postgres to `async` replication
-
-#### Checking the need for switchover
-
-Checks that the scheduled switch flag has been set in ZK and makes a switchover (`_do_primary_switchover`)
-
-### The HA replica's operation scenario (`replica_iter')
-
-If there is no connection to ZK, it does not do anything.
-
-Records the current status in ZK:
-* is added/removed from the list of HA hosts
-* updates information about wal_receiver
-* updates information about his remarks
-
-Checks that the scheduled switch flag has been set in ZK and makes a switchover (`_accept_switchover`)
-
-If no one holds the `leader_lock`, it initiates the failover procedure (`_accept_failover`)
-
-If the current replication source differs from the current one, the replica is rotated to a new primary (the one who holds the `leader_lock')
-
-If replication does not work for some reason, the replica leaves the quorum.
-This is important for 2-legged clusters, so that the lagging replica does not turn out to be the only candidate (and winner) in the primary elections. Next, the procedure for returning to the cluster is started (`replica_return`/`_return_to_cluster`)
-
-If everything is OK:
-* the replica opens access to the host for the client
-* returns to the quorum
-* configures slots for cascading replication
-
-### The script of the broken (dead_iter)
-
-In this situation, PgConsul is first and foremost:
-* closes against load (stops the Pooler)
-* withdraws from the quorum
-* releases the `leader_lock` if it was held before
+- **Durability membership.** The primary uses the replicas' quorum membership locks and observed streaming state to decide when to change membership. It records both possible configurations, applies the target `synchronous_standby_names`, and confirms a WAL barrier before retaining only the target. See [ADR-0006](../adr/ADR-0006-safe-durability-membership-change.md).
+- **Failover.** Replicas establish that the primary is unreachable, vote with their durable WAL positions, and promote the selected replica. See [Failover](FAILOVER.md) and [ADR-0007](../adr/ADR-0007-safe-failover.md).
+- **Switchover.** The primary prepares a live replica and hands it authority through `cluster_state`. See [Switchover](SWITCHOVER.md) and [ADR-0008](../adr/ADR-0008-safe-switchover.md).

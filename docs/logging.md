@@ -10,13 +10,12 @@ pgconsul uses Python's standard `logging` module. All log output goes to stdout/
 Critical failures that require immediate attention:
 - Connection failures to ZooKeeper or PostgreSQL
 - Failed critical operations (promote, rewind, stop)
-- Inconsistent cluster state (timeline mismatch, nobody holds leader lock)
+- Inconsistent cluster state, such as a primary timeline mismatch
 
 Examples:
 ```
 ERROR Could not connect to "host=localhost port=5432 ...".
 ERROR Could not promote me as a new primary.
-ERROR ZK timeline is newer than local. Releasing leader lock
 ```
 
 ### WARNING
@@ -28,7 +27,7 @@ Recoverable issues and important state changes:
 Examples:
 ```
 WARNING Being disconnected from ZK. (Kazoo)
-WARNING Unable to obtain lock leader within timeout (10 s)
+WARNING Unable to obtain lock failover_manager within timeout (10 s)
 WARNING Seems that we are not really streaming WAL from host2.
 ```
 
@@ -59,7 +58,7 @@ Examples:
 DEBUG Running command: pg_ctlcluster 14 main status
 DEBUG Command finished with exit code 0: pg_ctlcluster 14 main status
 DEBUG Executing SQL: SELECT pg_is_in_recovery();
-DEBUG No lock instance for leader. Creating one.
+DEBUG No lock instance for failover_manager. Creating one.
 ```
 
 ## Key Events Highlighting
@@ -128,29 +127,23 @@ ZooKeeper state is logged at DEBUG level at the start of each iteration:
 ```
 DEBUG ZK State:
 DEBUG   Timeline: 5
-DEBUG   Leader lock: host1.example.com
-DEBUG   Quorum locks (2): host1.example.com, host2.example.com
-DEBUG   Alive locks (2): host1.example.com, host2.example.com
+DEBUG   Desired primary: host1.example.com
+DEBUG   Operation: idle
 ```
 
 With active failover:
 ```
 DEBUG ZK State:
 DEBUG   Timeline: 5
-DEBUG   Leader lock: NONE
-DEBUG   Quorum locks: NONE
-DEBUG   Failover state: promoting
-DEBUG   Promoting host: host2.example.com
+DEBUG   Desired primary: host2.example.com
+DEBUG   Operation: failover/promoting
 ```
 
 Fields:
-- `Timeline` — timeline stored in ZooKeeper
-- `Leader lock` — current lock holder (primary), or `NONE` if no primary
-- `Quorum locks` — list of hosts holding quorum lock, or `NONE`
-- `Alive locks` — list of hosts holding alive lock, or `NONE` if empty
-- `Maintenance` — maintenance mode holder (shown only when active)
-- `Switchover state` / `Switchover candidate` — shown only during switchover
-- `Failover state` / `Promoting host` — shown only during failover
+- `Timeline` — timeline of the latest write configuration in `cluster_state`. During promotion, this can be the predicted timeline.
+- `Desired primary` — primary selected in cluster state, or `NONE` if no primary is selected
+- `Operation` — operation type and phase from `cluster_state`. The full `pgconsul-util info` output and `pgconsul.status` expose the operation as an object under `operation`.
+- `Maintenance` and `Maintenance timestamp` — maintenance status and the recorded time it started
 
 ## Module: src/log_formatters.py
 

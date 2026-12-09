@@ -10,7 +10,6 @@ Feature: Check pgconsul with disabled autofailover
                     autofailover: 'no'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 3
                 replica:
                     allow_potential_data_loss: 'no'
@@ -74,7 +73,6 @@ Feature: Check pgconsul with disabled autofailover
                     autofailover: 'no'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -134,7 +132,6 @@ Feature: Check pgconsul with disabled autofailover
                     autofailover: 'no'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'

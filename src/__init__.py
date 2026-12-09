@@ -53,7 +53,6 @@ def read_config(filename=None, options=None):
             'use_replication_slots': 'no',
             'max_rewind_retries': 3,
             'postgres_timeout': 60,
-            'switchover_replica_turn_timeout': 180,
             'switchover_rollback_timeout': 180,
             'election_timeout': 5,
             'priority': 0,
@@ -88,14 +87,8 @@ def read_config(filename=None, options=None):
             'wals_to_upload': 20,
         },
         'primary': {
-            'change_replication_type': 'yes',
-            'change_replication_metric': 'count,load',
-            'overload_sessions_ratio': 75,
-            'weekday_change_hours': '10-22',
-            'weekend_change_hours': '0-0',
             'primary_switch_checks': 3,
             'sync_replication_in_maintenance': 'yes',
-            'before_async_unavailability_timeout': 15,
             'quorum_removal_delay': 0,
         },
         'replica': {
@@ -112,6 +105,7 @@ def read_config(filename=None, options=None):
             # How long to wait for walreceiver to actually stop after emptying primary_conninfo + reload.
             # Startup applies SIGHUP asynchronously; if it does not stop the receiver in time, abort failover.
             'walreceiver_disable_timeout': 5,
+            'archive_restore_disable_timeout': 5,
         },
         'commands': {
             'promote': '/usr/lib/postgresql/10/bin/pg_ctl promote -D %p',
@@ -130,9 +124,13 @@ def read_config(filename=None, options=None):
             'generate_recovery_conf': '/usr/local/yandex/populate_recovery_conf.py -s -r -p %p %m',
         },
         'debug': {
-            'election_loser_timeout': 0,  # Timeout for election losers. For test purposes only.
-            'sleep_before_disable_walreceiver': 0,  # Sleep before disabling walreceiver in _can_do_failover. For test purposes only.
-            'election_lsn_read_sleep': 0,  # Sleep right after reading wal_receive_lsn for the election vote. For test purposes only.
+            'debug_promote_checkpoint_sql': None,
+            'debug_failure_name': None,
+            'debug_failure_count': 100_000_000,
+            'debug_sleep_before_disable_walreceiver': 0,
+            'debug_election_lsn_read_sleep': 0,
+            'debug_election_loser_timeout': 0,
+            'debug_wal_barrier_wait_file': None,
         },
     }
 
@@ -149,6 +147,11 @@ def read_config(filename=None, options=None):
         and config.has_option('plugins', 'wals_to_upload')
     ):
         config.set('global', 'wals_to_upload', config.get('plugins', 'wals_to_upload'))
+
+    for key in defaults['debug']:
+        legacy_key = key.removeprefix('debug_')
+        if not config.has_option('debug', key) and config.has_option('debug', legacy_key):
+            config.set('debug', key, config.get('debug', legacy_key))
 
     #
     # Appending default config with default values.
@@ -180,7 +183,10 @@ def init_logging(config, is_foreground=False):
     level = getattr(logging, config.get('global', 'log_level').upper())
     logging.getLogger('kazoo').setLevel(logging.WARN)
     format = '{asctime} {levelname:<8}: {message}'
-    if config.get('debug', 'log_func_name', fallback=False):
+    log_func_name = config.getboolean('debug', 'debug_log_func_name', fallback=None)
+    if log_func_name is None:
+        log_func_name = bool(config.get('debug', 'log_func_name', fallback=False))
+    if log_func_name:
         format = '{asctime} {levelname:<8}: {funcName:<30}: {message}'
     setup_async_logging(config, level, format, is_foreground)
 

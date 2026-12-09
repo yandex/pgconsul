@@ -1,10 +1,8 @@
 ### Configuration
 
-Pay special attention to the following:
-
-1. You can set up the `change_replication_type` and `change_replication_metric` parameters so that pgconsul does not change the replication type at all. Or, in the event of issues, it only degrades to asynchronous replication at daytime, while always performs synchronous replication at nighttime and weekends when the load is lower.
-
-2. The `allow_potential_data_loss` parameter assumes switching the primary even if none of the replicas is synchronous (i.e., with data loss). In this case, the replica with the older xlog position becomes a new primary.
+The primary's synchronous standby configuration follows the durability membership stored in ZooKeeper.
+With `sync_replication_in_maintenance = no`, the primary removes replicas from durability membership through a normal transition without waiting for `quorum_removal_delay`.
+`allow_potential_data_loss` allows a planned switchover candidate to exceed `max_allowed_switchover_lag_ms`.
 
 #### Sample configuration with a description
 
@@ -40,6 +38,9 @@ append_primary_conn_string = port=6432 dbname=postgres user=xxx password=xxx con
 
 # Timeout in seconds between main loop iterations (see above).
 iteration_timeout = 1
+
+# While ZooKeeper is unavailable, each synchronous commit probe is limited to iteration_timeout.
+# The primary closes its pooler after failed probes span primary_unavailability_timeout.
 
 # Zookeeper connection string
 zk_hosts = zk02d.some.net:2181,zk02e.some.net:2181,zk02g.some.net:2181
@@ -90,38 +91,18 @@ welcome_message =
 wals_to_upload = 20
 
 [primary]
-# Whether to change the replication type to synchronous (or asynchronous)
-# Only done if there is a lock in ZK.
-change_replication_type = yes
-
-# Criterion for changing the replication type:
-# 'count' means that replication becomes asynchronous if all replicas are down
-#           and synchronous if at least one replica is available.
-# 'load' means that replication becomes asynchronous if the number of sessions exceeds overload_sessions_ratio.
-#           If this parameter returns to the normal value, replication becomes synchronous again.
-# 'time' indicates that the replication type will only change at the specified time. Requires that the count or load is present (see above)
-change_replication_metric = count,load,time
-
-# Session number threshold (including inactive ones), after reaching which the replication type should be changed (if the respective argument is set above)
-overload_sessions_ratio = 75
-
-# Schedule for disabling synchronous replication: if the current time falls within the set interval, pgconsul may disable synchronous replication.
-# In the example below, the weekday change hours are specified and weekend ones are set to "never".
-weekday_change_hours = 10-22
-weekend_change_hours = 0-0
-
 # Number of checks after which the old primary becomes a replica of the new primary.
 primary_switch_checks = 3
 
 # Delay in seconds before removing a replica from quorum after it loses the quorum lock in ZooKeeper.
-# Values: 0 (immediate removal, default), 1-120 (delayed removal).
+# Default: 0 (immediate removal).
 # Recommended: 30-60 seconds for protection against transient network issues.
 # Note: In a 2-node cluster, this may cause write downtime up to the configured value if a replica actually fails.
 quorum_removal_delay = 0
 
 [replica]
-# Number of checks after which a synchronous replica becomes the primary.
-failover_checks = 3
+# Maximum best-effort wait for archive restore to apply the voting marker.
+archive_restore_disable_timeout = 5
 
 # Whether to start connection pooler on the replica if no anomalies are detected.
 start_pooler = yes
@@ -138,19 +119,23 @@ allow_potential_data_loss = no
 # Cluster instance recovery timeout. Once the set threshold is reached, pg_rewind is started.
 recovery_timeout = 60
 
-# Number of primary availability check retries via the PG protocol before a failover is run.
-# Relevant if there is no connectivity between ZK and the current primary.
-dead_primary_checks = 86400
-
 [debug]
-# Test injection: before committing the switchover WAL barrier, wait up to
-# 120 seconds for this file to appear. Empty by default.
+debug_log_func_name = no
+
+# Test settings retained in the config. The cluster-state algorithms do not
+# currently use these settings.
+debug_promote_checkpoint_sql =
+debug_failure_name =
+debug_failure_count = 100000000
+debug_sleep_before_disable_walreceiver = 0
+debug_election_lsn_read_sleep = 0
+debug_election_loser_timeout = 0
 debug_wal_barrier_wait_file =
 
 [commands]
 # Keep all PostgreSQL lifecycle commands under the same service manager.
 pg_start = sudo systemctl start postgresql-10
 pg_stop = sudo systemctl stop postgresql-10
-# Used for the first stop during switchover, before releasing the leader lock.
+# Used by the legacy switchover path.
 pg_stop_nowait = sudo systemctl stop --no-block postgresql-10
 ```

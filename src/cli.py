@@ -5,19 +5,19 @@ Various utility functions:
     - Scheduled switchover
 """
 import argparse
-import functools
 import json
 import yaml
 import socket
 import sys
 import logging
+import time
 
 from . import read_config, init_logging
-from .zk import create_zk, Zookeeper, ZookeeperException
-from . import helpers
-from . import utils
+from .cluster_state import ClusterState
+from .zk import create_zk, Zookeeper
 from .types import ReplicaInfos
-from .exceptions import SwitchoverException, FailoverException, ResetException
+from .exceptions import ResetException
+from .switchover import create_switchover_request
 
 
 class ParseHosts(argparse.Action):
@@ -57,47 +57,26 @@ def entry():
         sys.exit(1)
 
 
-def maintenance_enabled(zk: Zookeeper):
-    """
-    Returns True if all hosts confirmed that maintenance is enabled.
-    """
-    for host in zk.get_alive_hosts():
-        if zk.get_host_maintenance_status(host) != 'enable':
-            return False
-    return True
+def _set_maintenance(zk: Zookeeper, enabled: bool, deadline: float) -> None:
+    while True:
+        state = zk.get_cluster_state()
+        if state is not None and (state.maintenance_ts is not None) == enabled:
+            return
 
+        maintenance_ts = None
+        if enabled:
+            maintenance_ts = zk.get_maintenance_ts(state) or str(time.time())
 
-def maintenance_disabled(zk: Zookeeper):
-    """
-    Common maintenance node should be deleted
-    """
-    return zk.get_maintenance_status() is None
+        if state is None:
+            if zk.create_cluster_state(ClusterState.uninitialized(maintenance_ts)):
+                return
+        elif zk.set_cluster_maintenance(state, maintenance_ts):
+            return
 
-
-def _wait_maintenance_enabled(zk: Zookeeper, timeout):
-    is_maintenance_enabled = functools.partial(maintenance_enabled, zk)
-    if not helpers.await_for(is_maintenance_enabled, timeout, 'enabling maintenance mode'):
-        # Return cluster to last state, i.e. disable maintenance.
-        zk.write_maintenance_status('disable')
-        raise TimeoutError
-    logging.info('Success')
-
-
-def _wait_maintenance_disabled(zk: Zookeeper, timeout):
-    is_maintenance_disabled = functools.partial(maintenance_disabled, zk)
-    if not helpers.await_for(is_maintenance_disabled, timeout, 'disabling maintenance mode'):
-        # Return cluster to the last state, i.e. enable maintenance.
-        # There is obvious race condition between time when primary deletes this node
-        # and we write value here. We assume that big timeout will help us here.
-        zk.write_maintenance_status('enable')
-        raise TimeoutError
-    logging.info('Success')
-
-
-def enable_maintenance(zk: Zookeeper, timeout, wait_all):
-    zk.write_maintenance_status('enable')
-    if wait_all:
-        _wait_maintenance_enabled(zk, timeout)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RuntimeError('Timed out updating maintenance in cluster state')
+        time.sleep(min(0.1, remaining))
 
 
 def maintenance(opts, conf):
@@ -105,15 +84,13 @@ def maintenance(opts, conf):
     Enable or disable maintenance mode.
     """
     with create_zk(config=conf) as zk:
-        if opts.mode == 'enable':
-            enable_maintenance(zk, opts.timeout, opts.wait_all)
-        elif opts.mode == 'disable':
-            zk.write_maintenance_status('disable')
-            if opts.wait_all:
-                _wait_maintenance_disabled(zk, opts.timeout)
-        elif opts.mode == 'show':
-            val = zk.get_maintenance_status() or 'disable'
-            print('{val}d'.format(val=val))
+        if opts.mode == 'show':
+            maintenance_ts = zk.get_maintenance_ts(zk.get_cluster_state())
+            print('enabled' if maintenance_ts is not None else 'disabled')
+            return
+        if opts.wait_all:
+            logging.warning('--wait_all is deprecated. Maintenance is committed in cluster state')
+        _set_maintenance(zk, opts.mode == 'enable', time.monotonic() + opts.timeout)
 
 
 def initzk(opts, conf):
@@ -153,84 +130,77 @@ def switchover(opts, conf):
     """
     Perform planned switchover.
     """
+    if opts.reset:
+        print('switchover --reset is removed; use reset-all')
+        sys.exit(1)
+    if getattr(opts, 'switchover_action', None) == 'stop':
+        print('switchover stop: not implemented')
+        sys.exit(1)
     if opts.yes:
         logging.warning('The -y/--yes option is deprecated and will be removed soon')
-    try:
-        switch = utils.Switchover(
-            conf=conf, primary=opts.primary, timeline=opts.timeline, new_primary=opts.destination, timeout=opts.timeout, from_cli=True,
-        )
-        if opts.reset:
-            return switch.reset(force=True)
-        is_switchover_possible = switch.plan_switchover()
-        if not is_switchover_possible:
+    with create_zk(config=conf) as zk:
+        state = zk.get_cluster_state()
+        if state is None or not state.initialized:
+            logging.error('Cluster state is not initialized')
             sys.exit(1)
-        plan = switch.plan()
-        logging.info('switchover %s (timeline: %s)', plan.primary, plan.timeline)
-        # perform returns False on soft-fail.
-        # right now it happens when an unexpected host has become
-        # the new primary instead of intended sync replica.
-        if not switch.is_possible():
-            logging.error('Switchover is impossible now.')
+        if opts.timeline is not None and opts.timeline != state.possible_write_configurations[-1].timeline:
+            logging.error('Requested timeline does not match cluster state')
             sys.exit(1)
-        if not switch.perform(opts.replicas, block=opts.block):
-            sys.exit(2)
-    except SwitchoverException as exc:
-        logging.error('unable to switchover: %s', exc)
-        sys.exit(1)
+        request_id = create_switchover_request(zk, state, opts.primary, opts.destination, opts.timeout)
+        if request_id is None:
+            logging.error('Could not create switchover request. Cluster state changed or another request is active.')
+            sys.exit(1)
+        logging.info('Switchover request %s created', request_id)
+        if not opts.block:
+            return
+        deadline = time.monotonic() + opts.timeout
+        while time.monotonic() < deadline:
+            request = zk.get_switchover_request()
+            if request is None or request[0].request_id != request_id:
+                logging.error('Switchover request was replaced')
+                sys.exit(2)
+            value = request[0]
+            if value.status in ('done', 'failed'):
+                current = zk.get_cluster_state()
+                if current is not None and current.operation.request_id != request_id and current.operation.phase != 'promoting':
+                    primary = current.desired_primary
+                    if value.target_primary is not None:
+                        completed = primary == value.target_primary
+                    else:
+                        source = value.source_primary or state.desired_primary
+                        completed = primary is not None and primary != source
+                    if completed:
+                        return
+                    logging.error('Switchover request %s ended with primary %s', request_id, primary)
+                    sys.exit(2)
+            time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
+        logging.error('Timed out waiting for switchover request %s', request_id)
+        sys.exit(2)
 
 
 def failover(opts, conf):
-    """
-    Operations during failover.
-    """
-    try:
-        fail = utils.Failover(conf=conf)
-        if opts.reset:
-            return fail.reset()
-    except FailoverException as exc:
-        logging.error('unable to reset failover state: %s', exc)
-        sys.exit(1)
+    print('failover --reset is removed; use reset-all')
+    sys.exit(1)
 
 
 def reset_all(opts, conf):
-    """
-    Resets all nodes in ZK, except for zk.MEMBERS_PATH
-    """
+    """Reset cluster state and cancel any active switchover request."""
     with create_zk(config=conf) as zk:
-        logging.debug("resetting all ZK nodes")
-        all_nodes = zk.get_root_children()
-        if all_nodes is None:
-            logging.error("Could not get nodes to reset")
-            all_nodes = []
-        nodes_to_delete = [x for x in all_nodes if x not in (zk.MEMBERS_PATH, zk.MAINTENANCE_PATH)]
         if not opts.force:
-            prompt = f'Nodes to delete: {", ".join(nodes_to_delete + [zk.MAINTENANCE_PATH])}\n' \
-                     f'This is a potentially dangerous action. Proceed [y/n]?\n'
-            ans = input(prompt)
+            ans = input('This will reset cluster state and cancel any active switchover request.\nProceed [y/n]?\n')
             if ans == 'n':
                 return
             elif ans != 'y':
                 print('Incorrect value, please type "y" or "n"')
                 return
-        enable_maintenance(zk, opts.timeout, True)
-        for node in nodes_to_delete:
-            logging.debug(f'resetting path "{node}"')
-            if not zk.delete(node, recursive=True):
-                raise ResetException(f'Could not reset node "{node}" in ZK')
 
-        logging.debug(f'resetting path "{zk.MAINTENANCE_PATH}"')
-        try:
-            zk.write_maintenance_status('disable')
-            # An in-flight enable iteration may add a child; daemons will retry after seeing disable.
-            zk.delete_maintenance()
-            deleted = helpers.await_for(
-                functools.partial(maintenance_disabled, zk), opts.timeout, 'deleting maintenance node'
-            )
-        except ZookeeperException as exc:
-            raise ResetException(f'Could not reset node "{zk.MAINTENANCE_PATH}" in ZK') from exc
-        if not deleted:
-            raise ResetException(f'Could not reset node "{zk.MAINTENANCE_PATH}" in ZK')
-        logging.debug("ZK structures are reset")
+        deadline = time.monotonic() + opts.timeout
+        while not zk.reset_cluster_state():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ResetException('Timed out resetting cluster state')
+            time.sleep(min(0.1, remaining))
+        logging.info('Cluster state reset')
 
 
 def show_info(opts, conf):
@@ -249,19 +219,20 @@ def _show_info(opts, conf):
     with create_zk(config=conf) as zk:
         state = zk.get_state()
         zk_state = state.to_dict()
-        zk_state['primary'] = zk_state.pop('lock_holder')  # rename field name to avoid misunderstandings
-        maintenance_path = zk.MAINTENANCE_PATH
+        zk_state['primary'] = state.desired_primary
+        replics_info = zk.get_host_replics_info(state.desired_primary) if state.desired_primary else None
+        zk_state['replics_info'] = [row.to_dict() for row in replics_info] if replics_info is not None else None
         last_failover_path = zk.LAST_FAILOVER_TIME_PATH
-    if state.maintenance.status is None:
-        zk_state[maintenance_path] = None
+    if state.maintenance_ts is None:
+        zk_state['maintenance'] = None
 
     if opts.short:
         return {
             'alive': zk_state['alive'],
             'primary': zk_state['primary'],
             'last_failover_time': zk_state[last_failover_path],
-            'maintenance': zk_state[maintenance_path],
-            'replics_info': _short_replica_infos(state.replics_info),
+            'maintenance': zk_state['maintenance'],
+            'replics_info': _short_replica_infos(replics_info),
         }
 
     db_state = _get_db_state(conf)
@@ -352,17 +323,17 @@ def parse_args():
 
     maintenance_arg = subarg.add_parser('maintenance', aliases=['maint'], help='maintenance mode')
     maintenance_arg.add_argument(
-        '-m', '--mode', metavar='[enable, disable, show]', default='enable', help='Enable or disable maintenance mode'
+        '-m', '--mode', choices=('enable', 'disable', 'show'), default='enable', help='Enable, disable, or show maintenance mode'
     )
     maintenance_arg.add_argument(
         '-w',
         '--wait_all',
-        help='Wait for all alive high-availability hosts finish entering/exiting maintenance mode',
+        help='deprecated compatibility option',
         action='store_true',
         default=False,
     )
     maintenance_arg.add_argument(
-        '-t', '--timeout', help='Set timeout for maintenance command with --wait_all option', type=int, default=5 * 60
+        '-t', '--timeout', help='Timeout for retrying the maintenance update in seconds', type=int, default=5 * 60
     )
     maintenance_arg.set_defaults(action=maintenance)
 
@@ -390,11 +361,11 @@ def parse_args():
         help='perform graceful switchover',
         description="""
         Perform graceful switchover of the current primary.
-        The default is to auto-detect its hostname and
-        timeline in ZK.
-        This behaviour can be overridden with options below.
+        The current primary and timeline come from cluster state.
+        Options below can check them or select the target.
         """,
     )
+    switch_arg.add_argument('switchover_action', nargs='?', choices=('stop',), help='stop switchover (not implemented)')
     switch_arg.add_argument('-d', '--destination', help='sets host where to switch', default=None, metavar='<fqdn>')
     switch_arg.add_argument(
         '-b', '--block', help='block until switchover completes or fails', default=False, action='store_true'
@@ -402,7 +373,7 @@ def parse_args():
     switch_arg.add_argument(
         '-t',
         '--timeout',
-        help='limit each step to this amount of seconds',
+        help='switchover timeout in seconds',
         type=int,
         default=60,
         metavar='<sec>',
@@ -410,41 +381,16 @@ def parse_args():
     switch_arg.add_argument(
         '-y', '--yes', help='deprecated; confirmation is assumed', default=False, action='store_true'
     )
-    switch_arg.add_argument(
-        '-r',
-        '--reset',
-        help='reset switchover state in ZK (potentially disruptive)',
-        default=False,
-        action='store_true',
-    )
-    switch_arg.add_argument(
-        '--replicas',
-        help='if in blocking mode, wait until this number of replicas become online',
-        type=int,
-        default=None,
-        metavar='<int>',
-    )
-    switch_arg.add_argument('--primary', help='override current primary hostname', default=None, metavar='<fqdn>')
-    switch_arg.add_argument('--timeline', help='override current primary timeline', default=None, metavar='<fqdn>')
+    switch_arg.add_argument('-r', '--reset', help='removed; use reset-all', action='store_true')
+    switch_arg.add_argument('--primary', help='expected current primary hostname', default=None, metavar='<fqdn>')
+    switch_arg.add_argument('--timeline', help='expected current primary timeline', type=int, metavar='<timeline>')
     switch_arg.set_defaults(action=switchover)
 
-    fail_arg = subarg.add_parser(
-        'failover',
-        help='operations on failover state',
-        description="""
-           Change state of current failover.
-           """,
-    )
-    fail_arg.add_argument(
-        '-r',
-        '--reset',
-        help='reset failover state in ZK (potentially disruptive)',
-        default=False,
-        action='store_true',
-    )
+    fail_arg = subarg.add_parser('failover', help='legacy reset command; use reset-all')
+    fail_arg.add_argument('-r', '--reset', help='removed; use reset-all', action='store_true')
     fail_arg.set_defaults(action=failover)
 
-    reset_all_arg = subarg.add_parser('reset-all', help='reset all nodes except members')
+    reset_all_arg = subarg.add_parser('reset-all', help='reset cluster state and cancel any active switchover request')
     reset_all_arg.add_argument(
         '-f',
         '--force',
@@ -453,7 +399,7 @@ def parse_args():
         action='store_true',
     )
     reset_all_arg.add_argument(
-        '-t', '--timeout', help='Set timeout for reset all command', type=int, default=5 * 60
+        '-t', '--timeout', help='Timeout for retrying the reset in seconds', type=int, default=5 * 60
     )
     reset_all_arg.set_defaults(action=reset_all)
 

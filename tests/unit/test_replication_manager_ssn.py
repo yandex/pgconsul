@@ -133,26 +133,28 @@ class TestSetSsnBeforePromote:
 
 class TestShouldClose:
 
-    def _make_manager(self):
-        from src.replication_manager import ReplicationManager
-        manager, db, zk, _ = _make_manager()
-        manager._zk_fail_timestamp = None
-        return manager, db
+    def test_async_does_not_probe_write_quorum(self):
+        manager, db, _, _ = _make_manager()
+        db.get_replication_state.return_value = ReplicationState('async', None)
 
-    def test_raises_on_connection_error(self):
-        # ADR-0002 §1: PostgresConnectionError must propagate, not be swallowed.
-        import pytest
-        from src.exceptions import PostgresConnectionError
-        manager, db = self._make_manager()
-        db.get_replics_info.side_effect = PostgresConnectionError("db down")
-        with patch('src.replication_manager.time.time', return_value=1000.0):
-            with pytest.raises(PostgresConnectionError):
-                manager.should_close()
+        assert manager.should_close() is False
+        db.probe_write_quorum.assert_not_called()
 
-    def test_returns_false_for_async_replication(self):
-        manager, db = self._make_manager()
-        db.get_replics_info.return_value = []
-        db.get_replication_state.return_value = ReplicationState(mode='async', synchronous_standby_names=None)
-        with patch('src.replication_manager.time.time', return_value=1000.0):
-            result = manager.should_close()
-        assert result is False
+    def test_failed_probe_does_not_close_during_grace_period(self):
+        manager, db, _, _ = _make_manager()
+        db.get_replication_state.return_value = ReplicationState('sync', 'ANY 1(replica)')
+        db.probe_write_quorum.side_effect = [False, True, False]
+
+        assert manager.should_close() is False
+        assert manager.should_close() is False
+        assert manager.should_close() is False
+
+    def test_failed_probe_closes_pooler_when_grace_period_is_zero(self):
+        config = _make_config()
+        config.primary_unavailability_timeout = 0.0
+        db = MagicMock()
+        db.get_replication_state.return_value = ReplicationState('sync', 'ANY 1(replica)')
+        db.probe_write_quorum.return_value = False
+        manager = ReplicationManager(config, db, MagicMock())
+
+        assert manager.should_close() is True

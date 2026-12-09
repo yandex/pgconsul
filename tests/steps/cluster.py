@@ -1290,7 +1290,7 @@ def step_container_is_in_quorum_group_and_streaming(context, name):
     assert zk.has_subset_of_values(
         context,
         'zookeeper1',
-        '/pgconsul/postgresql/replics_info',
+        '/pgconsul/postgresql/current_primary/replics_info',
         {
             fqdn: {
                 'state': 'streaming',
@@ -1330,9 +1330,9 @@ def step_single_sync_replication_is_in_normal_state(context):
 def step_container_is_streaming_from(context, replica, primary):
     """
     Check that replica is streaming from primary.
-    First verify that primary is indeed the current primary (holds the ZK leader lock),
+    First verify that primary is indeed the current primary,
     then check that replica's client_hostname appears in replics_info with state=streaming.
-    replics_info in ZK is always stored by current primary.
+    replics_info in ZK is stored under the source host.
     """
     helpers.LOG.debug(f'Checking if container {replica} is streaming from {primary}')
     helpers.LOG.debug(f'Step 1: Verifying that {primary} is primary')
@@ -1341,12 +1341,15 @@ def step_container_is_streaming_from(context, replica, primary):
     
     replica_service = _get_service(context, replica)
     replica_fqdn = f'{replica_service["hostname"]}.{replica_service["domainname"]}'
+    primary_service = _get_service(context, primary)
+    primary_fqdn = f'{primary_service["hostname"]}.{primary_service["domainname"]}'
+    replics_info_path = f'/pgconsul/postgresql/all_hosts/{primary_fqdn}/replics_info'
     
     helpers.LOG.debug(f'Step 2: Checking replics_info in ZK for {replica_fqdn}')
     helpers.LOG.debug(f'Replica FQDN: {replica_fqdn}')
     
     # Get current replics_info for debugging
-    zk_value = helpers.get_zk_value(context, ZK_HOST, '/pgconsul/postgresql/replics_info')
+    zk_value = helpers.get_zk_value(context, ZK_HOST, replics_info_path)
     if zk_value:
         helpers.LOG.debug(f'Current replics_info in ZK: {zk_value}')
     else:
@@ -1356,7 +1359,7 @@ def step_container_is_streaming_from(context, replica, primary):
     assert zk.has_subset_of_values(
         context,
         ZK_HOST,
-        '/pgconsul/postgresql/replics_info',
+        replics_info_path,
         {
             replica_fqdn: {
                 'state': 'streaming',

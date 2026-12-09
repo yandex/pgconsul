@@ -9,8 +9,6 @@ Feature: Switchover WAL barrier
                     priority: 0
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
-                primary:
-                    change_replication_type: 'yes'
                 replica:
                     allow_potential_data_loss: 'no'
                     primary_unavailability_timeout: 2
