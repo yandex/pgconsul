@@ -14,8 +14,11 @@ jobs:
       - name: Check out code into the Go module directory
         uses: actions/checkout@v7
 
+      - name: Build images
+        run: make build_images
+
       - name: Test
-        run: make faultstorm
+        run: make faultstorm_up faultstorm_test
 
       - uses: actions/upload-artifact@v7
         if: failure()

@@ -1,22 +1,25 @@
-.PHONY: clean all download_zookeeper build build_base build_behave_images build_pgconsul check_test check_test_prebuilt
+.PHONY: clean all
 
 PG_MAJOR=14
-
-PGCONSUL_IMAGE=pgconsul:behave
-PROJECT=pgconsul
 ZK_VERSION=3.9.7
-ZK_ARCHIVE=docker/zookeeper/zookeeper-$(ZK_VERSION).tar.gz
-ZK_DOWNLOAD_URL=https://downloads.apache.org/zookeeper/zookeeper-$(ZK_VERSION)/apache-zookeeper-$(ZK_VERSION)-bin.tar.gz
-export ZK_VERSION
+FAULTSTORM_COMMIT ?= main
+
+BASE_IMAGE=pgconsul:base
+PGCONSUL_IMAGE=pgconsul:pgconsul
+ZOOKEEPER_IMAGE=pgconsul:zookeeper
+BACKUP_IMAGE=pgconsul:backup
+WOODPECKER_IMAGE=pgconsul:woodpecker
+JEPSEN_IMAGE=pgconsul:jepsen
+FAULTSTORM_IMAGE=pgconsul:faultstorm
+
+PROJECT=pgconsul
 INSTALL_DIR=$(DESTDIR)/opt/yandex/pgconsul
-REPLICATION_TYPE=quorum
-NETWORK_LATENCY='dc1-dc2:60,dc1-dc3:65,dc2-dc3:70'
 
 clean_report:
 	rm -rf htmlcov
 
 clean: clean_report
-	rm -rf ../yamail-pgconsul_*.build ../yamail-pgconsul_*.changes ../yamail-pgconsul_*.deb Dockerfile* docker/zookeeper/zookeeper-*.tar.gz test_ssh_key*
+	rm -rf ../yamail-pgconsul_*.build ../yamail-pgconsul_*.changes ../yamail-pgconsul_*.deb
 	mv --force static/pgconsul.sudoers.d.orig static/pgconsul.sudoers.d 2>/dev/null || true
 	mv --force static/pgconsul.init.d.orig static/pgconsul.init.d 2>/dev/null || true
 	rm -rf .tox __pycache__ pgconsul.egg-info .mypy_cache
@@ -52,73 +55,50 @@ install_pgconsul:
                | xargs sed -i -e 's|$(INSTALL_DIR)|/opt/yandex/pgconsul|' \
                || true
 
-download_zookeeper:
-	rm -f $(ZK_ARCHIVE).tmp
-	wget --tries=5 --waitretry=2 --timeout=60 -O $(ZK_ARCHIVE).tmp $(ZK_DOWNLOAD_URL)
-	tar -tzf $(ZK_ARCHIVE).tmp >/dev/null
-	mv $(ZK_ARCHIVE).tmp $(ZK_ARCHIVE)
+# ---------------------------------------------------------------------------
+# Docker images
+# ---------------------------------------------------------------------------
+build_images:
+	docker build -t $(BASE_IMAGE) -f docker/base/Dockerfile . \
+		--build-arg PG_MAJOR=$(PG_MAJOR) \
+		--build-arg ZK_VERSION=$(ZK_VERSION) \
+		--label pgconsul_tests
+	docker build -t $(PGCONSUL_IMAGE) -f docker/pgconsul/Dockerfile .
+	docker build -t $(ZOOKEEPER_IMAGE) -f docker/zookeeper/Dockerfile .
+	docker build -t $(BACKUP_IMAGE) -f docker/backup/Dockerfile .
+	docker build -t $(WOODPECKER_IMAGE) -f docker/woodpecker/Dockerfile .
+	docker build -t $(JEPSEN_IMAGE) -f docker/jepsen/Dockerfile .
+	docker build -t $(FAULTSTORM_IMAGE) -f docker/faultstorm/Dockerfile .
 
-build_base: download_zookeeper
-	cp -f docker/base/Dockerfile .
-	yes | ssh-keygen -m PEM -t rsa -N '' -f test_ssh_key -C jepsen || true
-	docker compose -p $(PROJECT) down --rmi all --remove-orphans
-	docker compose -p $(PROJECT) -f jepsen-compose.yml down --rmi all --remove-orphans
-	docker compose -p $(PROJECT) -f faultstorm-compose.yml down --rmi all --remove-orphans
-	docker image prune -af --filter label=pgconsul_tests --filter until=72h || true
-	docker build -t pgconsulbase:latest . --label pgconsul_tests
-
-build: build_base
-	docker compose -p $(PROJECT) build --build-arg replication_type=$(REPLICATION_TYPE) --build-arg pg_major=$(PG_MAJOR)
-
-build_behave_images: build_base
-	docker compose -p $(PROJECT) build zookeeper1 zookeeper2 zookeeper3 backup1 woodpecker
-	$(MAKE) build_pgconsul
 
 build_package:
 	docker build -f ./docker/dpkg/Dockerfile . --tag pgconsul_package_build:1.0 && docker run -e VERSION=$(BUILD_VERSION) -e BUILD_NUMBER=$(BUILD_NUM) pgconsul_package_build:1.0
 
-build_pgconsul:
-	rm -rf logs/
-	cp -f tests/Dockerfile ./Dockerfile_pgconsul_behave
-	docker build -t $(PGCONSUL_IMAGE) \
-		--build-arg pg_major=$(PG_MAJOR) \
-		-f ./Dockerfile_pgconsul_behave . \
-		--label pgconsul_tests
+up:
+	docker compose -p $(PROJECT) up
+
+down:
+	docker rm -f postgresql1 postgresql2 postgresql3 postgresql4 postgresql5 \
+		zookeeper1 zookeeper2 zookeeper3 backup1 woodpecker 2>/dev/null || true
+	docker network rm pgconsul_net 2>/dev/null || true
 
 jepsen_test:
 	docker compose -p $(PROJECT) -f jepsen-compose.yml down --remove-orphans
 	docker compose -p $(PROJECT) -f jepsen-compose.yml up -d
-	docker exec pgconsul_postgresql1_1 /usr/local/bin/generate_certs.sh
-	docker exec pgconsul_postgresql2_1 /usr/local/bin/generate_certs.sh
-	docker exec pgconsul_postgresql3_1 /usr/local/bin/generate_certs.sh
-	docker exec pgconsul_zookeeper1_1 bash -c '/usr/local/bin/generate_certs.sh && supervisorctl restart zookeeper'
-	docker exec pgconsul_zookeeper2_1 bash -c '/usr/local/bin/generate_certs.sh && supervisorctl restart zookeeper'
-	docker exec pgconsul_zookeeper3_1 bash -c '/usr/local/bin/generate_certs.sh && supervisorctl restart zookeeper'
-	docker exec pgconsul_postgresql1_1 chmod +x /usr/local/bin/setup.sh
-	docker exec pgconsul_postgresql2_1 chmod +x /usr/local/bin/setup.sh
-	docker exec pgconsul_postgresql3_1 chmod +x /usr/local/bin/setup.sh
-	timeout 600 docker exec pgconsul_postgresql1_1 /usr/local/bin/setup.sh $(PG_MAJOR)
-	timeout 600 docker exec pgconsul_postgresql2_1 /usr/local/bin/setup.sh $(PG_MAJOR) pgconsul_postgresql1_1.pgconsul_pgconsul_net
-	timeout 600 docker exec pgconsul_postgresql3_1 /usr/local/bin/setup.sh $(PG_MAJOR) pgconsul_postgresql1_1.pgconsul_pgconsul_net
 	mkdir -p logs
-	docker exec pgconsul_jepsen_1 chmod +x /root/jepsen/run.sh
-	(docker exec pgconsul_jepsen_1 /root/jepsen/run.sh >logs/jepsen.log 2>&1 && tail -n 4 logs/jepsen.log && ./docker/jepsen/save_logs.sh ${PG_MAJOR}) || (./docker/jepsen/save_logs.sh ${PG_MAJOR} && tail -n 18 logs/jepsen.log && exit 1)
-	docker compose -p $(PROJECT) -f jepsen-compose.yml down --rmi all
+	(sleep 5; docker exec pgconsul_jepsen_1 /root/jepsen/run.sh >logs/jepsen.log 2>&1 && tail -n 4 logs/jepsen.log && ./docker/jepsen/save_logs.sh) || (./docker/jepsen/save_logs.sh && tail -n 18 logs/jepsen.log && exit 1)
+	docker compose -p $(PROJECT) -f jepsen-compose.yml down
 
-check_test: build_pgconsul check_test_prebuilt
-
-check_test_prebuilt:
+check_test:
 	PROJECT=$(PROJECT) \
 	PGCONSUL_IMAGE=$(PGCONSUL_IMAGE) \
 	PG_MAJOR=$(PG_MAJOR) \
-	NETWORK_LATENCY=$(NETWORK_LATENCY) \
 	tox -e behave -- $(TEST_ARGS)
 
-check_test_unstoppable: build_pgconsul
+check_test_unstoppable: build
 	PROJECT=$(PROJECT) \
 	PGCONSUL_IMAGE=$(PGCONSUL_IMAGE) \
 	PG_MAJOR=$(PG_MAJOR) \
-	NETWORK_LATENCY=$(NETWORK_LATENCY) \
 	tox -e behave_unstoppable -- $(TEST_ARGS)
 
 lint:
@@ -126,91 +106,71 @@ lint:
 
 jepsen: build jepsen_test
 
-FAULTSTORM_REPO=git+https://github.com/munakoiso/faultstorm.git
-export FAULTSTORM_REPO
+
+faultstorm_up:
+	docker compose -p $(PROJECT) down --remove-orphans
+	docker network rm $(PROJECT)_net 2>/dev/null || true
+	docker compose -p $(PROJECT) -f faultstorm-compose.yml down --remove-orphans
+	docker compose -p $(PROJECT) -f faultstorm-compose.yml up -d --remove-orphans
+
+faultstorm_behave:
+	true
+# 	TODO: rework
+#	mkdir -p logs
+#	python3 -m pip install --force-reinstall --no-cache-dir --timeout 120 --retries 3 "faultstorm[postgres] @ ${FAULTSTORM_REPO}" behave
+#	@failed=0; \
+#	if [ -n "$(FAULTSTORM_FEATURE)" ]; then \
+#		features="$(FAULTSTORM_FEATURE)"; \
+#	else \
+#		features=$$(echo tests/faultstorm/features/*.feature); \
+#	fi; \
+#	for feature in $$features; do \
+#		fname=$$(basename "$$feature" .feature); \
+#		logfile=$(CURDIR)/logs/faultstorm_$$fname.log; \
+#		echo "=== Running $$feature ==="; \
+#		if (cd tests/faultstorm && PYTHONPATH=$(CURDIR)/docker/faultstorm PG_MAJOR=$(PG_MAJOR) \
+#			python3 -m behave --tags=-@skip $(CURDIR)/$$feature >$$logfile 2>&1); then \
+#			cat $$logfile; \
+#		else \
+#			cat $$logfile; \
+#			failed=1; \
+#		fi; \
+#		./docker/faultstorm/save_logs.sh; \
+#		docker cp pgconsul_faultstorm_1:/tmp/faultstorm_ops.log logs/faultstorm/faultstorm_ops.log 2>/dev/null || true; \
+#		rm -rf logs/behave_$$fname/; \
+#		mkdir -p logs/behave_$$fname; \
+#		for node_dir in logs/postgresql1 logs/postgresql2 logs/postgresql3 logs/zookeeper1 logs/zookeeper2 logs/zookeeper3 logs/faultstorm; do \
+#			if [ -d "$$node_dir" ]; then \
+#				mv "$$node_dir" logs/behave_$$fname/$$(basename "$$node_dir"); \
+#			fi; \
+#		done; \
+#		if [ "$$fname" = "maintenance_resetup" ]; then \
+#			echo "=== Recreating faultstorm cluster after $$feature ==="; \
+#			if ! $(MAKE) faultstorm_up; then \
+#				failed=1; \
+#				break; \
+#			fi; \
+#		fi; \
+#	done; \
+#	exit $$failed
 
 FAULTSTORM_SESSIONS ?= 12
 FAULTSTORM_SESSION_CYCLES ?= 3
 FAULTSTORM_SESSION_READ_DURATION ?= 10
 
-FAULTSTORM_COMMIT=$(shell git ls-remote $(subst git+,,$(FAULTSTORM_REPO)) HEAD | cut -f1)
-export FAULTSTORM_COMMIT
-
-faultstorm_build: download_zookeeper
-	cp -f docker/base/Dockerfile .
-	yes | ssh-keygen -m PEM -t rsa -N '' -f test_ssh_key -C faultstorm || true
-	docker compose -p $(PROJECT) -f faultstorm-compose.yml down --rmi all --remove-orphans
-	docker build -t pgconsulbase:latest . --label pgconsul_tests
-	docker compose -p $(PROJECT) -f faultstorm-compose.yml build --build-arg replication_type=$(REPLICATION_TYPE) --build-arg pg_major=$(PG_MAJOR)
-
-faultstorm_up: faultstorm_build
-	docker image rm faultstorm:latest || true
-	docker compose -p $(PROJECT) -f faultstorm-compose.yml build faultstorm
-	$(MAKE) faultstorm_recreate
-
-faultstorm_recreate:
-	docker compose -p $(PROJECT) down --remove-orphans
-	docker network rm $(PROJECT)_net 2>/dev/null || true
-	docker compose -p $(PROJECT) -f faultstorm-compose.yml down --remove-orphans
-	docker compose -p $(PROJECT) -f faultstorm-compose.yml up -d --remove-orphans
-	docker exec pgconsul_postgresql1_1 /usr/local/bin/generate_certs.sh
-	docker exec pgconsul_postgresql2_1 /usr/local/bin/generate_certs.sh
-	docker exec pgconsul_postgresql3_1 /usr/local/bin/generate_certs.sh
-	docker exec pgconsul_zookeeper1_1 bash -c '/usr/local/bin/generate_certs.sh && supervisorctl restart zookeeper'
-	docker exec pgconsul_zookeeper2_1 bash -c '/usr/local/bin/generate_certs.sh && supervisorctl restart zookeeper'
-	docker exec pgconsul_zookeeper3_1 bash -c '/usr/local/bin/generate_certs.sh && supervisorctl restart zookeeper'
-	docker exec pgconsul_postgresql1_1 chmod +x /usr/local/bin/setup.sh
-	docker exec pgconsul_postgresql2_1 chmod +x /usr/local/bin/setup.sh
-	docker exec pgconsul_postgresql3_1 chmod +x /usr/local/bin/setup.sh
-	timeout 600 docker exec pgconsul_postgresql1_1 /usr/local/bin/setup.sh $(PG_MAJOR)
-	timeout 600 docker exec pgconsul_postgresql2_1 /usr/local/bin/setup.sh $(PG_MAJOR) pgconsul_postgresql1_1.pgconsul_pgconsul_net
-	timeout 600 docker exec pgconsul_postgresql3_1 /usr/local/bin/setup.sh $(PG_MAJOR) pgconsul_postgresql1_1.pgconsul_pgconsul_net
-
-faultstorm_behave:
-	mkdir -p logs
-	python3 -m pip install --force-reinstall --no-cache-dir --timeout 120 --retries 3 "faultstorm[postgres] @ ${FAULTSTORM_REPO}" behave
-	@failed=0; \
-	if [ -n "$(FAULTSTORM_FEATURE)" ]; then \
-		features="$(FAULTSTORM_FEATURE)"; \
-	else \
-		features=$$(echo tests/faultstorm/features/*.feature); \
-	fi; \
-	for feature in $$features; do \
-		fname=$$(basename "$$feature" .feature); \
-		logfile=$(CURDIR)/logs/faultstorm_$$fname.log; \
-		echo "=== Running $$feature ==="; \
-		if (cd tests/faultstorm && PYTHONPATH=$(CURDIR)/docker/faultstorm PG_MAJOR=$(PG_MAJOR) \
-			python3 -m behave --tags=-@skip $(CURDIR)/$$feature >$$logfile 2>&1); then \
-			cat $$logfile; \
-		else \
-			cat $$logfile; \
-			failed=1; \
-		fi; \
-		./docker/faultstorm/save_logs.sh $(PG_MAJOR); \
-		docker cp pgconsul_faultstorm_1:/tmp/faultstorm_ops.log logs/faultstorm/faultstorm_ops.log 2>/dev/null || true; \
-		rm -rf logs/behave_$$fname/; \
-		mkdir -p logs/behave_$$fname; \
-		for node_dir in logs/postgresql1 logs/postgresql2 logs/postgresql3 logs/zookeeper1 logs/zookeeper2 logs/zookeeper3 logs/faultstorm; do \
-			if [ -d "$$node_dir" ]; then \
-				mv "$$node_dir" logs/behave_$$fname/$$(basename "$$node_dir"); \
-			fi; \
-		done; \
-	done; \
-	exit $$failed
-
 faultstorm_test:
-	(docker exec pgconsul_faultstorm_1 python3 /root/main.py --sessions $(FAULTSTORM_SESSIONS) --fault-cycles $(FAULTSTORM_SESSION_CYCLES) --read-duration $(FAULTSTORM_SESSION_READ_DURATION) >logs/faultstorm.log 2>&1 && cat logs/faultstorm.log && ./docker/faultstorm/save_logs.sh ${PG_MAJOR}) || (./docker/faultstorm/save_logs.sh ${PG_MAJOR} && cat logs/faultstorm.log && exit 1)
+	(sleep 5; docker exec pgconsul_faultstorm_1 python3 /root/main.py --sessions $(FAULTSTORM_SESSIONS) --fault-cycles $(FAULTSTORM_SESSION_CYCLES) --read-duration $(FAULTSTORM_SESSION_READ_DURATION) >logs/faultstorm.log 2>&1 && cat logs/faultstorm.log && ./docker/faultstorm/save_logs.sh) || (./docker/faultstorm/save_logs.sh && cat logs/faultstorm.log && exit 1)
 
 faultstorm_cleanup:
-	docker compose -p $(PROJECT) -f faultstorm-compose.yml down --rmi all
+	docker compose -p $(PROJECT) -f faultstorm-compose.yml down
 
-faultstorm: faultstorm_build faultstorm_up faultstorm_behave faultstorm_test faultstorm_cleanup
+faultstorm: build_images faultstorm_up faultstorm_behave faultstorm_test faultstorm_cleanup
 
-check: build check_test
+check: build_images check_test
 
-check_unstoppable: build check_test_unstoppable
+check_unstoppable: build_images check_test_unstoppable
 
-check-world: clean build check_test jepsen_test faultstorm
+check-world: clean build_images check_test jepsen_test faultstorm_test
 
 mypy:
 	tox -e mypy

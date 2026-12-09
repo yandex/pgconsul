@@ -21,7 +21,7 @@ from docker.errors import APIError
 # Connect to docker daemon
 DOCKER = docker.from_env(timeout=600)
 
-PGDATA = '/var/lib/postgresql/{pg_major}/main'.format(pg_major=os.environ.get('PG_MAJOR'))
+PGDATA = '/var/lib/postgresql/data'
 
 # Debug log file path
 DEBUG_LOG_DIR = os.environ.get('DEBUG_LOG_DIR', 'logs/debug')
@@ -41,6 +41,15 @@ CONTAINER_PORTS = {
     'zookeeper': ['2181', '2281', '2188', '2189'],
     'backup': ['873'],
     'woodpecker': [],
+}
+
+IMAGE_CONTAINER_TYPES = {
+    'pgconsul:pgconsul': 'pgconsul',
+    'pgconsul:zookeeper': 'zookeeper',
+    'pgconsul:backup': 'backup',
+    'pgconsul:woodpecker': 'woodpecker',
+    'pgconsul:jepsen': 'jepsen',
+    'pgconsul:faultstorm': 'faultstorm',
 }
 
 LOG = logging.getLogger('helpers')
@@ -413,10 +422,10 @@ def container_inject_config(container, filename, confobj):
     container_inject_file(container, filename, conffile)
 
 
-def build_config_get_path(build):
-    if isinstance(build, dict):
-        return build['context']
-    return build
+def build_config_get_type(build):
+    """Container type of a docker-compose service, derived from its image."""
+    image = build.get('image', '') if isinstance(build, dict) else build
+    return IMAGE_CONTAINER_TYPES.get(image)
 
 
 def container_check_file_exists(container, filepath):

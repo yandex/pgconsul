@@ -2,10 +2,7 @@ version: '2.2'
 
 services:
   zookeeper1:
-    build:
-      context: ./docker/zookeeper
-      args:
-        - VERSION=${ZK_VERSION}
+    image: pgconsul:zookeeper
     privileged: true
     hostname: pgconsul_zookeeper1_1
     domainname: pgconsul_pgconsul_net
@@ -16,10 +13,7 @@ services:
       pgconsul_net:
         ipv4_address: 192.168.233.10
   zookeeper2:
-    build:
-      context: ./docker/zookeeper
-      args:
-        - VERSION=${ZK_VERSION}
+    image: pgconsul:zookeeper
     privileged: true
     hostname: pgconsul_zookeeper2_1
     domainname: pgconsul_pgconsul_net
@@ -30,10 +24,7 @@ services:
       pgconsul_net:
         ipv4_address: 192.168.233.11
   zookeeper3:
-    build:
-      context: ./docker/zookeeper
-      args:
-        - VERSION=${ZK_VERSION}
+    image: pgconsul:zookeeper
     privileged: true
     hostname: pgconsul_zookeeper3_1
     domainname: pgconsul_pgconsul_net
@@ -44,7 +35,7 @@ services:
       pgconsul_net:
         ipv4_address: 192.168.233.12
   backup1:
-    build: ./docker/backup
+    image: pgconsul:backup
     hostname: pgconsul_backup_1
     domainname: pgconsul_pgconsul_net
     init: true
@@ -52,11 +43,13 @@ services:
       pgconsul_net:
         ipv4_address: 192.168.233.13
   postgresql1:
-    build: ./docker/pgconsul
+    image: pgconsul:pgconsul
     privileged: true
     hostname: pgconsul_postgresql1_1
     domainname: pgconsul_pgconsul_net
     init: true
+    volumes:
+     - .:/repo
     labels:
       faultstorm.dc: "dc1"
     extra_hosts:
@@ -72,11 +65,13 @@ services:
       pgconsul_net:
         ipv4_address: 192.168.233.14
   postgresql2:
-    build: ./docker/pgconsul
+    image: pgconsul:pgconsul
     privileged: true
     hostname: pgconsul_postgresql2_1
     domainname: pgconsul_pgconsul_net
     init: true
+    volumes:
+     - .:/repo
     labels:
       faultstorm.dc: "dc2"
     extra_hosts:
@@ -92,11 +87,13 @@ services:
       pgconsul_net:
         ipv4_address: 192.168.233.15
   postgresql3:
-    build: ./docker/pgconsul
+    image: pgconsul:pgconsul
     privileged: true
     hostname: pgconsul_postgresql3_1
     domainname: pgconsul_pgconsul_net
     init: true
+    volumes:
+     - .:/repo
     labels:
       faultstorm.dc: "dc3"
     extra_hosts:
@@ -112,11 +109,13 @@ services:
       pgconsul_net:
         ipv4_address: 192.168.233.16
   postgresql4:
-    build: ./docker/pgconsul
+    image: pgconsul:pgconsul
     privileged: true
     hostname: pgconsul_postgresql4_1
     domainname: pgconsul_pgconsul_net
     init: true
+    volumes:
+     - .:/repo
     labels:
       faultstorm.dc: "dc1"
     extra_hosts:
@@ -132,11 +131,13 @@ services:
       pgconsul_net:
         ipv4_address: 192.168.233.17
   postgresql5:
-    build: ./docker/pgconsul
+    image: pgconsul:pgconsul
     privileged: true
     hostname: pgconsul_postgresql5_1
     domainname: pgconsul_pgconsul_net
     init: true
+    volumes:
+     - .:/repo
     labels:
       faultstorm.dc: "dc2"
     extra_hosts:
@@ -152,17 +153,17 @@ services:
       pgconsul_net:
         ipv4_address: 192.168.233.18
   woodpecker:
-    build: ./docker/woodpecker
+    image: pgconsul:woodpecker
     hostname: pgconsul_woodpecker_1
     domainname: pgconsul_pgconsul_net
     init: true
     environment:
       PGHOST: postgresql1,postgresql2,postgresql3,postgresql4,postgresql5
-      PGPORT: "6432"
+      PGPORT: 6432
       PGDATABASE: postgres
-      PGUSER: postgres
-      PGPASSWORD: ""
-      WOODPECKER_INTERVAL: "0.01"
+      PGUSER: repl
+      PGPASSWORD: repl
+      WOODPECKER_INTERVAL: "0.3"
     networks:
       pgconsul_net:
         ipv4_address: 192.168.233.19

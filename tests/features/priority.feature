@@ -13,7 +13,6 @@ Feature: Replicas priority
                 global:
                     priority: 0
                     use_replication_slots: '<use_slots>'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -22,25 +21,18 @@ Feature: Replicas priority
                     primary_switch_checks: 1
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_<with_slots>_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then container "postgresql2" is in quorum group
@@ -56,10 +48,10 @@ Feature: Replicas priority
         And container "postgresql1" is streaming from container "new_primary"
         Then container "postgresql1" is a replica of container "new_primary"
 
-    Examples: <with_slots> replication slots
-        |   with_slots  |   use_slots   |
-        |     without   |       no      |
-        |      with     |       yes     |
+    Examples: replication slots
+        | use_slots |
+        | no |
+        | yes |
 
 
 
@@ -71,7 +63,6 @@ Feature: Replicas priority
                 global:
                     priority: 0
                     use_replication_slots: '<use_slots>'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -80,25 +71,18 @@ Feature: Replicas priority
                     primary_switch_checks: 1
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_<with_slots>_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
         """
         Then container "postgresql3" is in quorum group
         Then container "postgresql2" is streaming from container "postgresql1"
@@ -114,10 +98,10 @@ Feature: Replicas priority
         Then container "postgresql2" is streaming from container "postgresql1"
         And container "postgresql3" is streaming from container "postgresql1"
 
-    Examples: <with_slots> replication slots
-        |   with_slots  |   use_slots   |
-        |    without    |       no      |
-        |     with      |       yes     |
+    Examples: replication slots
+        | use_slots |
+        | no |
+        | yes |
 
 
     Scenario: Missing priority key is always filled from config
@@ -127,14 +111,11 @@ Feature: Replicas priority
                  global:
                      priority: 10
         """
-        And a following cluster with "zookeeper" without replication slots
+        And a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
         """
         When we remove key "/pgconsul/postgresql/all_hosts/pgconsul_postgresql2_1.pgconsul_pgconsul_net/prio" in zookeeper "zookeeper1"
         And we remove key "/pgconsul/postgresql/all_hosts/pgconsul_postgresql1_1.pgconsul_pgconsul_net/prio" in zookeeper "zookeeper1"

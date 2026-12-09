@@ -8,7 +8,6 @@ Feature: Quorum removal delay
                     priority: 0
                     use_replication_slots: 'yes'
                     autofailover: 'no'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     quorum_removal_delay: 40
@@ -20,14 +19,11 @@ Feature: Quorum removal delay
                     wal_sender_timeout: '60s'
                     wal_receiver_timeout: '60s'
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then container "postgresql2" is in quorum group
@@ -49,7 +45,6 @@ Feature: Quorum removal delay
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     quorum_removal_delay: 5
@@ -59,14 +54,11 @@ Feature: Quorum removal delay
                     wal_sender_timeout: '60s'
                     wal_receiver_timeout: '60s'
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then container "postgresql2" is in quorum group
@@ -91,21 +83,17 @@ Feature: Quorum removal delay
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     quorum_removal_delay: 0
                 replica:
                     primary_unavailability_timeout: 1
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then container "postgresql2" is in quorum group

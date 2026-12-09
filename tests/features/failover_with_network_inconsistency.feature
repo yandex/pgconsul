@@ -13,7 +13,6 @@ Feature: Failover with network inconsistency
                     election_timeout: 15
                     update_prio_in_zk: 'yes'
                     autofailover: 'yes'
-                    quorum_commit: 'yes'
                     use_lwaldump: 'yes'
                 primary:
                     change_replication_type: 'yes'
@@ -30,22 +29,17 @@ Feature: Failover with network inconsistency
             postgresql.conf:
                 synchronous_commit: 'on'
         """
-          And a following cluster with "zookeeper" with replication slots
+          And a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
         """
         # Run load testing
         When we run load testing
@@ -91,7 +85,6 @@ Feature: Failover with network inconsistency
                     election_timeout: 30
                     update_prio_in_zk: 'yes'
                     autofailover: 'yes'
-                    quorum_commit: 'yes'
                     use_lwaldump: 'yes'
                 primary:
                     change_replication_type: 'yes'
@@ -111,22 +104,17 @@ Feature: Failover with network inconsistency
                 synchronous_commit: 'on'
                 wal_retrieve_retry_interval: '1s'
         """
-          And a following cluster with "zookeeper" with replication slots
+          And a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
         """
         When we wait "30" seconds
         When we disable archiving in "postgresql1"
@@ -191,7 +179,6 @@ Feature: Failover with network inconsistency
                     election_timeout: 30
                     update_prio_in_zk: 'yes'
                     autofailover: 'yes'
-                    quorum_commit: 'yes'
                     use_lwaldump: 'yes'
                 primary:
                     change_replication_type: 'yes'
@@ -210,22 +197,17 @@ Feature: Failover with network inconsistency
                 synchronous_commit: 'on'
                 wal_retrieve_retry_interval: '1s'
         """
-          And a following cluster with "zookeeper" with replication slots
+          And a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
         """
         When we wait "30" seconds
         When we disable archiving in "postgresql1"
@@ -266,28 +248,21 @@ Feature: Failover with network inconsistency
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
-                global:
-                    quorum_commit: 'yes'
                 replica:
                     min_failover_timeout: 1
         """
-        And a following cluster with "zookeeper" with replication slots
+        And a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
             postgresql4:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        replica:
-                            primary_switch_checks: 1000
-                    postgresql.conf:
-                        checkpoint_timeout: 30s
-                        wal_keep_size: 1GB  # Keep old-timeline WAL on the replica for pg_rewind.
+                pgconsul.conf:
+                    replica:
+                        primary_switch_checks: 1000
+                postgresql.conf:
+                    checkpoint_timeout: 30s
+                    wal_keep_size: 1GB  # Keep old-timeline WAL on the replica for pg_rewind.
         """
         Then container "postgresql2" is in quorum group
         And container "postgresql3" is in quorum group

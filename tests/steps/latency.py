@@ -57,12 +57,16 @@ def parse_network_latency(raw: str) -> Dict[Tuple[str, str], int]:
 def init_latency_context(context):
     """Read NETWORK_LATENCY from environment and store parsed config in context.
 
-    Called from before_all().  If the variable is not set, latency is disabled.
+    Called from before_all().  If the variable is not set, the default
+    cross-DC latency of the test stand is used.
 
     Sets:
         context.network_latency_delays: parsed delays dict or None
     """
-    raw = os.environ.get('NETWORK_LATENCY', '').strip()
+    # Default cross-DC latency of the test stand (matches the faultstorm.dc
+    # labels in docker-compose.yml: dc1, dc2, dc3).
+    DEFAULT_NETWORK_LATENCY = 'dc1-dc2:60,dc1-dc3:65,dc2-dc3:70'
+    raw = os.environ.get('NETWORK_LATENCY', DEFAULT_NETWORK_LATENCY).strip()
     if not raw:
         context.network_latency_delays = None
         return
