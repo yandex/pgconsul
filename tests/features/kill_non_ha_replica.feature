@@ -9,7 +9,6 @@ Feature: Destroy non HA replica in various scenarios
                     use_replication_slots: '<use_slots>'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'

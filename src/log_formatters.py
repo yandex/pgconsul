@@ -51,47 +51,17 @@ def format_zk_state_for_log(zk_state: ZkState | None) -> str:
     timeline = zk_state.timeline
     lines.append('  Timeline: %s' % timeline)
 
-    # Leader lock (real key is 'lock_holder', not 'leader_lock_holder')
-    leader = zk_state.lock_holder
-    lines.append('  Leader lock: %s' % (leader or 'NONE'))
+    lines.append('  Desired primary: %s' % (zk_state.desired_primary or 'NONE'))
+
+    operation = zk_state.operation
+    if operation is not None:
+        phase = f'/{operation.phase}' if operation.phase else ''
+        lines.append(f'  Operation: {operation.kind}{phase}')
 
     # Maintenance
-    maintenance = zk_state.maintenance
-    if maintenance and maintenance.status is not None:
-        lines.append('  Maintenance: %s' % maintenance.status)
-        ts = maintenance.ts
-        if ts:
-            lines.append('  Maintenance timestamp: %s' % ts)
-
-    # Switchover state (real key is 'switchover/state')
-    sw_state = zk_state.switchover_state
-    if sw_state:
-        lines.append('  Switchover state: %s' % sw_state)
-        # Switchover candidate (real key is 'switchover/candidate')
-        sw_candidate = zk_state.switchover_candidate
-        if sw_candidate:
-            lines.append('  Switchover candidate: %s' % sw_candidate)
-        # Switchover side replicas (real key is 'switchover/side_replicas')
-        sw_side_replicas = zk_state.switchover_side_replicas
-        if sw_side_replicas:
-            lines.append('  Switchover side replicas (%d): %s' % (len(sw_side_replicas), ', '.join(sw_side_replicas)))
-        # Switchover primary info
-        sw_primary = zk_state.switchover
-        if sw_primary:
-            hostname = sw_primary.hostname
-            sw_timeline = sw_primary.timeline
-            if hostname:
-                lines.append('  Switchover primary (old): %s' % hostname)
-                if sw_timeline:
-                    lines.append('  Switchover primary timeline: %s' % sw_timeline)
-
-    # Failover state
-    fo_state = zk_state.failover_state
-    if fo_state:
-        lines.append('  Failover state: %s' % fo_state)
-        promoting_host = zk_state.current_promoting_host
-        if promoting_host:
-            lines.append('  Promoting host: %s' % promoting_host)
+    if zk_state.maintenance_ts is not None:
+        lines.append('  Maintenance: enable')
+        lines.append('  Maintenance timestamp: %s' % zk_state.maintenance_ts)
 
     # Last failover time
     last_failover_time = zk_state.last_failover_time
@@ -102,16 +72,6 @@ def format_zk_state_for_log(zk_state: ZkState | None) -> str:
     last_switchover_time = zk_state.last_switchover_time
     if last_switchover_time:
         lines.append('  Last switchover time: %s' % last_switchover_time)
-
-    # Single node mode
-    single_node = zk_state.single_node
-    if single_node:
-        lines.append('  Single node: %s' % single_node)
-
-    # Last primary (real key is 'last_leader', not 'last_primary')
-    last_primary = zk_state.last_leader
-    if last_primary:
-        lines.append('  Last primary: %s' % last_primary)
 
     # Synchronous standby names
     ssn = zk_state.synchronous_standby_names

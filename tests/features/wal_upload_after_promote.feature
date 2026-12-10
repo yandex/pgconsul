@@ -12,7 +12,6 @@ Feature: WAL upload after promote
                     quorum_commit: 'yes'
                     wals_to_upload: 25
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'

@@ -11,7 +11,6 @@ Feature: Destroy primary in various scenarios
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -54,7 +53,6 @@ Feature: Destroy primary in various scenarios
                     use_replication_slots: 'yes'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -114,7 +112,6 @@ Feature: Destroy primary in various scenarios
                     use_replication_slots: '<use_slots>'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'
@@ -157,7 +154,7 @@ Feature: Destroy primary in various scenarios
         Then container "new_replica" is a replica of container "new_primary"
         Then postgresql in container "new_replica" was not rewinded
         When we <repair> container "postgresql1"
-        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"
+        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/current_primary/replics_info"
         """
           - client_hostname: pgconsul_new_replica_1.pgconsul_pgconsul_net
             state: streaming
@@ -191,7 +188,6 @@ Feature: Destroy primary in various scenarios
                     quorum_commit: 'yes'
                     drop_slot_countdown: 10
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
                     allow_potential_data_loss: 'no'

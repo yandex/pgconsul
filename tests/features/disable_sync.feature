@@ -8,7 +8,6 @@ Feature: Check disable sync replication
                     use_replication_slots: yes
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                     weekday_change_hours: 0-24
                     weekend_change_hours: 0-24
@@ -58,7 +57,6 @@ Feature: Check disable sync replication
                     use_replication_slots: yes
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                     weekday_change_hours: 0-24
                     weekend_change_hours: 0-24

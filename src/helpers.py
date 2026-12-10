@@ -18,7 +18,7 @@ import sys
 import time
 from functools import wraps
 
-from .types import DbState, ReplicaInfos, ZkState
+from .types import DbState, ZkState
 
 _should_run = True
 
@@ -60,12 +60,6 @@ def confirm(prompt='yes', no_raise=False):
     if no_raise:
         return None
     raise RuntimeError('there was no confirmation')
-
-
-def load_json_or_default(data):
-    if data == '':
-        return []
-    return json.loads(data)
 
 
 def subprocess_popen(cmd, log_cmd=True):
@@ -161,35 +155,6 @@ def get_lockpath_prefix():
     if not match:
         raise ValueError(f"Hostname '{get_hostname()}' doesn't match expected pattern")
     return f'/pgconsul/{match.group(0)}/'
-
-
-def get_oldest_replica(replics_info: ReplicaInfos):
-    # ORDER BY write_location_diff ASC, priority DESC, including legacy errors.
-    replics = sorted(replics_info, key=lambda x: (x.require('write_location_diff'), -int(x.require('priority'))))  # type: ignore
-    return replics[0].require('application_name') if replics else None
-
-
-def make_current_replics_quorum(replics_info: ReplicaInfos, alive_hosts):
-    """
-    Returns set of replics which participate in quorum now.
-    It is intersection of alive replics (holds alive lock) and streaming replics
-    """
-    streaming_replics = filter(lambda x: x.require('state') == 'streaming', replics_info)
-    alive_replics = {replica.require('application_name') for replica in streaming_replics}
-    alive_hosts_map = {host: app_name_from_fqdn(host) for host in alive_hosts}
-    return {host for host, app_name in alive_hosts_map.items() if app_name in alive_replics}
-
-
-def check_last_failover_time(last, config) -> bool:
-    """
-    Returns True if last failover has been done quite ago
-    and False otherwise
-    """
-    min_failover = config.min_failover_timeout
-    now = time.time()
-    if last:
-        return (now - last) > min_failover
-    return True
 
 
 def return_none_on_error(func):

@@ -1,67 +1,44 @@
 ## Basic entries in ZK
 
-* `TIMELINE_INFO_PATH` = `timeline`
-Contains the timeline of the cluster, those of the primary at the time when there were no problems in the cluster.
-It is updated by the primary during the iteration of normal operation.
+* `CLUSTER_STATE_PATH` = `cluster_state`
+Contains the desired primary, the current operation, the possible write configurations, and maintenance status. Each configuration records its own WAL timeline. During promotion, the last configuration can contain the predicted timeline until the protocol records the actual one.
 
-* `FAILOVER_INFO_PATH` = `failover_state`
-It contains information about the promotion process of the new primary.
+* `HOST_REPLICS_INFO_PATH` = `all_hosts/%fqdn%/replics_info`
+Contains a snapshot of `pg_stat_replication` on that host. The CLI displays the desired primary's snapshot. When a replica follows the desired primary or waits to reconnect, pgconsul checks that the expected source lists the replica as `streaming` and that the local WAL receiver is streaming from that source.
 
-* `QUORUM_PATH` = `quorum`
-The list of replicas that held `QUORUM_MEMBER_LOCK_PATH` in the previous iteration. Only those replicas that are part of the quorum participate in the failover process. It is updated by the primary at each trouble-free iteration.
+* `HOST_PRIMARY_RO_HEALTHCHECK_PATH` = `all_hosts/%fqdn%/primary_ro_healthcheck`
+Contains the replica's latest read-only check of the desired primary, its cluster state ID, `checked_at`, and `unreachable_since` (null after a successful check). Failover v1 counts only fresh reports for the current state whose checks have failed continuously for `primary_unavailability_timeout`, and starts when they form a read quorum for every possible write configuration.
 
-* `REPLICS_INFO_PATH` = `replics_info`
-Contains information from the `pg_stat_replication` on the current primary.
-It is used to select the most relevant replica during switchover/failover.
+* `FAILOVER_VOTE_PATH` = `election_vote/%fqdn%`
+Contains the replica's failover vote, including its cluster state ID, WAL timeline, and durable WAL position.
 
-* `SWITCHOVER_STATE_PATH' = `switchover/state`
-switchover starts with the fact that the CLI or worker writes `scheduled` here.
-Later on, the old and new primary coordinate their actions in the switchover process through this entry.
+* `FAILOVER_PARTICIPANT_PATH` = `failover_participant/%fqdn%`
+Contains the failover target's promotion timeline and WAL barrier result for a cluster state ID.
 
-* `SWITCHOVER_PRIMARY_PATH` = `switchover/master`
-Details of the switchover execution.
+* `SWITCHOVER_REQUEST_PATH` = `switchover_request`
+Contains the request ID, status, timeout, and optional source and target. The CLI creates the request against the ZooKeeper version of `cluster_state`. The daemon records its status and uses the operation in `cluster_state` to coordinate the handoff.
 
-```
-{
-    'hostname': primary, # current primary
-    'timeline': timeline, # the last known timeline of the cluster before switchover
-    'destination': new_primary, # new primary if switchover goes to a specific host
-}
-```
+### Maintenance and upgrade
 
-* `CURRENT_PROMOTING_HOST` = `current_promoting_host`
-Before executing pg_ctl promote, the FQDN of the new primary is written here. This entry is used if the failover/switchover procedure is interrupted for any reason. Then, at the next iteration, the primary will be able to determine whether it needs to complete the procedure (if the FQDN matches) or let go of the lock and become a replica.
+`pgconsul-util maintenance` updates `cluster_state.maintenance_ts` with a compare-and-set. The value is the start timestamp during maintenance and null when maintenance is disabled. The command completes when ZooKeeper accepts the update. Each daemon observes the flag on its next iteration. PostgreSQL commands already in progress can still finish.
 
-* `MAINTENANCE_PATH` = `maintenance`
-It is used to enable and disable maintenance mode.
+During upgrade, a daemon reads the legacy `/maintenance` and `/maintenance/ts` only if the `cluster_state` node does not exist. While legacy maintenance is enabled, it refreshes the alive lock and publishes observed SSN, then skips the ordinary iteration. After legacy maintenance is disabled, the primary initializes cluster state as usual. In an existing cluster state, a missing `maintenance_ts` is read as null. Use the upgraded daemon and CLI together when switching to the new protocol.
 
-* `MAINTENANCE_TIME_PATH` = `maintenance/ts`
-The time when maintenance was enabled
-
-* `MAINTENANCE_PRIMARY_PATH` = `maintenance/primary`
-The current primary at the time maintenance is enabled
+`reset-all` replaces cluster state with `uninitialized` and marks any active switchover request as failed in a single ZooKeeper transaction. The command can be run from any host with ZooKeeper access. Other ZooKeeper data remains available. PostgreSQL commands already in progress can still finish.
 
 ## Basic locks in ZK
 
 * `HOST_ALIVE_LOCK_PATH` = `alive/%fqdn%`
 It is held by each host if the local Postgres is alive. It is used in various places to get a list of live (but not necessarily replicating) hosts.
 
-* `PRIMARY_LOCK_PATH` = `leader`
-The main lock in PgConsul is held by the primary.
-The disappearance of this lock is the reason to start failover.
-The lock disappears when the network primary loses contact with ZK, or is released voluntarily when Postgres is inoperable, and in some other cases.
-
 * `QUORUM_MEMBER_LOCK_PATH` = `quorum/members/%fqdn%`
-It is used in quorum replication mode. It is held by a replica that is part of the quorum, which is HA and replicates. It is released if the replica finds that replication is not working, Postgres is broken, or the primary has changed.
+An HA replica following the desired primary holds this lock. The durability manager uses the lock to select members for write configurations.
 
-* `ELECTION_MANAGER_LOCK_PATH` = `epoch_manager`
-It is used for selecting the most relevant replica during the failover process. One of the quorum members captures this lock and selects a replica with the maximum LSN. The rest of the participants simply provide their LSN. The lock is held throughout the selection.
+* `FAILOVER_MANAGER_LOCK_PATH` = `failover_manager`
+The holder coordinates a failover and advances its operation in `cluster_state`.
 
-* `PRIMARY_SWITCH_LOCK_PATH` = `reprimary`
+* `PRIMARY_SWITCH_LOCK_PATH` = `remaster`
 This lock is taken by the replica (or former primary) when switching to a new primary. The lock is taken for the duration of the switch, so that no more than 1 replica is switched at a time.
-
-* `SWITCHOVER_LOCK_PATH` = `switchover/lock`
-This lock is taken by the CLI at the time of creating/clearing information about switchover in ZK. This lock is not involved in the primary switching process itself.
 
 ## Two-layer architecture
 
@@ -81,7 +58,7 @@ All methods raise **domain exceptions** instead of raw Kazoo exceptions:
 | `ZkConnectionClosedError` | Connection was explicitly closed |
 
 `ZkClient` handles reconnection with exponential backoff and jitter via `reconnect()`.
-Lock lifecycle (drop stale locks, re-init primary lock) is owned by the layer above.
+The layer above clears stale locks and acquires them as needed after reconnection.
 
 ### Business layer — `Zookeeper` (`src/zk.py`)
 

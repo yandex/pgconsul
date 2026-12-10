@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from src import helpers
+from src.cluster_state import ClusterState
 with patch('src.read_config', create=True), patch('src.init_logging', create=True):
     from src import cli
 from src.types import DbState, ReplicaInfo, WalReceiverInfo
@@ -21,10 +22,7 @@ def test_sql_replica_row_is_published_without_normalization(postgres, state_clus
     for field in ('client_addr', 'sent_location_diff', 'replay_location_diff', 'backend_start_ts'):
         assert field in query.call_args.args[0]
     zk = state_cluster.zk
-    assert zk.try_acquire_lock()
-    assert zk.write_replics_info(rows)
     assert zk.write_host_replics_info(rows, 'me')
-    assert json.loads(state_cluster.records['replics_info']) == [row]
     assert json.loads(state_cluster.records['all_hosts/me/replics_info']) == [row]
 
 
@@ -38,11 +36,9 @@ def test_replica_lsn_from_sql_survives_publication_cache_and_cli(postgres, state
     assert f'{field}::text AS {field}' in ' '.join(query.call_args.args[0].split())
     assert getattr(replicas[0], field) == lsn_value
     zk = state_cluster.zk
-    assert zk.try_acquire_lock()
-    assert zk.write_replics_info(replicas)
     assert zk.write_host_replics_info(replicas, 'me')
-    assert getattr(zk.get_replics_info()[0], field) == lsn_value
     assert getattr(zk.get_host_replics_info('me')[0], field) == lsn_value
+    state_cluster.records['cluster_state'] = ClusterState.initial('me', 7, {'me'}).to_json()
     postgres.db.save_state(DbState(replics_info=replicas))
     cache = json.loads((tmp_path / '.pgconsul_db_state.cache').read_text())
     assert cache['replics_info'][0][field] == lsn_value
@@ -69,7 +65,7 @@ def test_switchover_reader_preserves_timeline_type(state_cluster, value):
     assert state_cluster.zk.get_state().to_dict()['switchover'] == record
 
 
-def test_cli_timeline_override_remains_a_string(monkeypatch):
+def test_legacy_cli_timeline_override_remains_a_string(monkeypatch):
     monkeypatch.setattr('sys.argv', ['pgconsul-util', 'switchover', '--timeline', '7'])
     assert cli.parse_args().timeline == '7'
 

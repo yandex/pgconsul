@@ -1,11 +1,9 @@
 # encoding: utf-8
 """
-Unit tests for Zookeeper maintenance, timeline and replics_info business methods.
+Unit tests for Zookeeper maintenance and timeline business methods.
 """
 
-import json
 from unittest.mock import MagicMock, call, patch
-from src.types import ReplicaInfo
 
 import pytest
 
@@ -178,56 +176,3 @@ class TestZookeeperTimeline:
         assert result is False
 
 
-class TestZookeeperReplicsInfo:
-    """Tests for global replics_info methods in Zookeeper class.
-
-    The ``zk`` fixture is provided by ``tests/unit/conftest.py``.
-    """
-
-    # === get_replics_info tests ===
-
-    def test_get_replics_info_returns_list(self, zk):
-        """Test get_replics_info returns parsed JSON list."""
-        expected = [{'application_name': 'replica1', 'replay_lag_msec': 100}]
-        zk.get = MagicMock(return_value=expected)
-        result = zk.get_replics_info()
-        assert result == [ReplicaInfo(application_name='replica1', replay_lag_msec=100)]
-        zk.get.assert_called_once_with('replics_info', preproc=json.loads)
-
-    def test_get_replics_info_returns_none(self, zk):
-        """Test get_replics_info returns None when not set."""
-        zk.get = MagicMock(return_value=None)
-        result = zk.get_replics_info()
-        assert result is None
-
-    # === noexcept_get_replics_info tests ===
-
-    def test_noexcept_get_replics_info_returns_list(self, zk):
-        """Test noexcept_get_replics_info returns parsed JSON list."""
-        expected = [{'application_name': 'replica1', 'replay_lag_msec': 100}]
-        zk.noexcept_get = MagicMock(return_value=expected)
-        result = zk.noexcept_get_replics_info()
-        assert result == [ReplicaInfo(application_name='replica1', replay_lag_msec=100)]
-        zk.noexcept_get.assert_called_once_with('replics_info', preproc=json.loads)
-
-    def test_noexcept_get_replics_info_returns_none_on_error(self, zk):
-        """Test noexcept_get_replics_info returns None on error."""
-        zk.noexcept_get = MagicMock(return_value=None)
-        result = zk.noexcept_get_replics_info()
-        assert result is None
-
-    # === write_replics_info tests ===
-
-    def test_write_replics_info_serializes_json(self, zk):
-        """Test write_replics_info serializes data as JSON."""
-        zk.write = MagicMock(return_value=True)
-        replics_info = [{'application_name': 'replica1', 'replay_lag_msec': 100}]
-        result = zk.write_replics_info([ReplicaInfo.from_dict(row) for row in replics_info])
-        assert result is True
-        zk.write.assert_called_once_with('replics_info', [{'application_name': 'replica1', 'replay_lag_msec': 100}], preproc=json.dumps)
-
-    def test_write_replics_info_failure_returns_false(self, zk):
-        """Test write_replics_info returns False on exception."""
-        zk.write = MagicMock(side_effect=Exception('ZK error'))
-        result = zk.write_replics_info([])
-        assert result is False
