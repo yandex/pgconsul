@@ -156,11 +156,13 @@ RUN echo 'HostKeyAlgorithms +ssh-rsa\nPubkeyAcceptedKeyTypes +ssh-rsa' >> /etc/s
     chmod 600 /root/.ssh/id_rsa
 
 # ---------------------------------------------------------------------------
-# TLS certificates: generate a CA and per-host certificates for the test stand
+# TLS certificates: generate a CA and one server certificate covering every
+# test-stand host via Subject Alternative Names. Called once at build time;
+# the result in /etc/zk-ssl/ is shared by every container.
 # ---------------------------------------------------------------------------
 COPY docker/base/test_hosts.txt /usr/share/pgconsul-certs/test_hosts.txt
-COPY docker/base/gen_host_certs.sh docker/base/install_certs.sh docker/base/entrypoint.sh /usr/local/bin/
-RUN /usr/local/bin/gen_host_certs.sh $(cat /usr/share/pgconsul-certs/test_hosts.txt)
+COPY docker/base/generate_certs.sh docker/base/entrypoint.sh /usr/local/bin/
+RUN /usr/local/bin/generate_certs.sh $(cat /usr/share/pgconsul-certs/test_hosts.txt)
 
 # ---------------------------------------------------------------------------
 # Test stand configuration: config files, directories, permissions, and
@@ -168,7 +170,7 @@ RUN /usr/local/bin/gen_host_certs.sh $(cat /usr/share/pgconsul-certs/test_hosts.
 # variants (behave, jepsen, faultstorm); child images only overwrite the
 # supervisor program configs and install pgconsul from src/.
 # ---------------------------------------------------------------------------
-COPY tests/conf/supervisord.conf /etc/supervisor/supervisord.conf
+COPY docker/base/supervisord.conf /etc/supervisor/supervisord.conf
 COPY docker/base/ssh.conf /etc/supervisor/conf.d/ssh.conf
 COPY docker/pgconsul/supervisor.conf /etc/supervisor/conf.d/pgconsul.conf
 COPY docker/backup/rsync.secrets /etc/rsync.secrets
@@ -185,17 +187,19 @@ COPY docker/pgconsul/postgresql.conf /root/postgresql.conf
 COPY docker/pgconsul/gen_rec_conf.sh /usr/local/bin/gen_rec_conf.sh
 COPY docker/pgconsul/setup.sh /usr/local/bin/setup.sh
 COPY docker/pgconsul/pg_resetup.py /usr/local/bin/pg_resetup.py
-COPY tests/conf/gen_rec_conf_with_slot.sh tests/conf/gen_rec_conf_without_slot.sh \
-     tests/conf/cleanup_stale_postmaster_pid.sh /usr/local/bin/
+COPY docker/pgconsul/gen_rec_conf_with_slot.sh docker/pgconsul/gen_rec_conf_without_slot.sh \
+     docker/pgconsul/cleanup_stale_postmaster_pid.sh /usr/local/bin/
 
 RUN chmod 666 $POSTGRESQL_DATADIR/postgresql.conf $POSTGRESQL_DATADIR/pg_hba.conf && \
     chmod 600 /etc/archive.passwd /etc/rsync.secrets && \
     chmod +x /usr/local/bin/setup.sh /usr/local/bin/gen_rec_conf.sh && \
     cp /etc/postgresql/$PG_MAJOR/main/pg_ident.conf $POSTGRESQL_DATADIR && \
-    mkdir -p $POSTGRESQL_DATADIR/conf.d /archive /var/log/supervisor /var/log/pgconsul && \
+    mkdir -p $POSTGRESQL_DATADIR/conf.d /archive /var/log/supervisor /var/log/pgconsul \
+        /var/run/pgconsul /var/run/postgresql /var/run/postgresql/pg_stat_tmp && \
     chown backup:backup /archive && \
     chown postgres:postgres $POSTGRESQL_DATADIR/pg_ident.conf $POSTGRESQL_DATADIR/conf.d \
-        /etc/archive.passwd /var/log/postgresql /var/log/pgconsul && \
+        /etc/archive.passwd /var/log/postgresql /var/log/pgconsul \
+        /var/run/pgconsul /var/run/postgresql /var/run/postgresql/pg_stat_tmp && \
     touch /var/log/pgbouncer.log && chown postgres:postgres /var/log/pgbouncer.log && \
     echo '"postgres" ""' >> /etc/pgbouncer/userlist.txt && \
     echo "su - postgres -c '/usr/lib/postgresql/$PG_MAJOR/bin/pg_ctl -D $POSTGRESQL_DATADIR promote'" > /usr/bin/promote && \
@@ -207,8 +211,5 @@ RUN chmod 666 $POSTGRESQL_DATADIR/postgresql.conf $POSTGRESQL_DATADIR/pg_hba.con
     chmod 600 /root/.pgpass && \
     su postgres -c "echo 'CHECKPOINT;' | /usr/bin/postgresql/postgres --single -D $POSTGRESQL_DATADIR postgres" && \
     su postgres -c "echo 'CREATE EXTENSION IF NOT EXISTS lwaldump; ALTER ROLE postgres SET search_path = pg_catalog, pg_temp;' | /usr/bin/postgresql/postgres --single -D $POSTGRESQL_DATADIR postgres"
-
-# /var/run is a tmpfs symlink, recreated by entrypoint at container start
-RUN rm -rf /var/run && ln -s /dev/shm /var/run
 
 CMD ["/usr/local/bin/entrypoint.sh"]
