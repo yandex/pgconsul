@@ -13,7 +13,7 @@ ENV PG_MAJOR=$PG_MAJOR
 ENV ZK_VERSION=$ZK_VERSION
 ENV LEIN_ROOT=1
 ENV USE_PGXS=1
-ENV POSTGRESQL_DATADIR=/var/lib/postgresql/$PG_MAJOR/main
+ENV POSTGRESQL_DATADIR=/var/lib/postgresql/data
 
 # ---------------------------------------------------------------------------
 # apt repositories: PostgreSQL, Docker CLI
@@ -86,7 +86,9 @@ RUN echo "wal_level = replica" >> /etc/postgresql-common/createcluster.conf && \
         postgresql-client-common \
         postgresql-common \
         postgresql-server-dev-$PG_MAJOR && \
-    ln -s /usr/lib/postgresql/$PG_MAJOR/bin /usr/bin/postgresql
+    ln -s /usr/lib/postgresql/$PG_MAJOR/bin /usr/bin/postgresql && \
+    pg_dropcluster $PG_MAJOR main && \
+    pg_createcluster $PG_MAJOR main -d /var/lib/postgresql/data -- -k --auth-host=md5
 
 # lwaldump: WAL inspection extension for pgconsul
 RUN git clone https://github.com/g0djan/lwaldump.git /tmp/lwaldump && \
@@ -182,8 +184,13 @@ COPY docker/pgconsul/sudoers /etc/sudoers.d/pgconsul
 COPY docker/pgconsul/archive.passwd /etc/archive.passwd
 COPY docker/pgconsul/postgresql.conf $POSTGRESQL_DATADIR/postgresql.conf
 COPY docker/pgconsul/pg_hba.conf $POSTGRESQL_DATADIR/pg_hba.conf
+COPY docker/pgconsul/main_postgresql.conf /etc/postgresql/$PG_MAJOR/main/postgresql.conf
+COPY docker/pgconsul/main_postgresql.conf /root/main_postgresql.conf
 COPY docker/pgconsul/pg_hba.conf /root/pg_hba.conf
 COPY docker/pgconsul/postgresql.conf /root/postgresql.conf
+COPY docker/pgconsul/promote /usr/bin/promote
+COPY docker/pgconsul/pgpass /var/lib/postgresql/.pgpass
+COPY docker/pgconsul/pgpass /root/.pgpass
 COPY docker/pgconsul/gen_rec_conf.sh /usr/local/bin/gen_rec_conf.sh
 COPY docker/pgconsul/setup.sh /usr/local/bin/setup.sh
 COPY docker/pgconsul/pg_resetup.py /usr/local/bin/pg_resetup.py
@@ -191,7 +198,8 @@ COPY docker/pgconsul/gen_rec_conf_with_slot.sh docker/pgconsul/gen_rec_conf_with
      docker/pgconsul/cleanup_stale_postmaster_pid.sh /usr/local/bin/
 
 RUN chmod 666 $POSTGRESQL_DATADIR/postgresql.conf $POSTGRESQL_DATADIR/pg_hba.conf && \
-    chmod 600 /etc/archive.passwd /etc/rsync.secrets && \
+    chmod 600 /etc/archive.passwd /etc/rsync.secrets /var/lib/postgresql/.pgpass /root/.pgpass && \
+    chmod 755 /usr/bin/promote && \
     chmod +x /usr/local/bin/setup.sh /usr/local/bin/gen_rec_conf.sh && \
     cp /etc/postgresql/$PG_MAJOR/main/pg_ident.conf $POSTGRESQL_DATADIR && \
     mkdir -p $POSTGRESQL_DATADIR/conf.d /archive /var/log/supervisor /var/log/pgconsul \
@@ -199,16 +207,9 @@ RUN chmod 666 $POSTGRESQL_DATADIR/postgresql.conf $POSTGRESQL_DATADIR/pg_hba.con
     chown backup:backup /archive && \
     chown postgres:postgres $POSTGRESQL_DATADIR/pg_ident.conf $POSTGRESQL_DATADIR/conf.d \
         /etc/archive.passwd /var/log/postgresql /var/log/pgconsul \
-        /var/run/pgconsul /var/run/postgresql /var/run/postgresql/pg_stat_tmp && \
+        /var/run/pgconsul /var/run/postgresql /var/run/postgresql/pg_stat_tmp \
+        /var/lib/postgresql/.pgpass && \
     touch /var/log/pgbouncer.log && chown postgres:postgres /var/log/pgbouncer.log && \
-    echo '"postgres" ""' >> /etc/pgbouncer/userlist.txt && \
-    echo "su - postgres -c '/usr/lib/postgresql/$PG_MAJOR/bin/pg_ctl -D $POSTGRESQL_DATADIR promote'" > /usr/bin/promote && \
-    chmod +x /usr/bin/promote && \
-    echo '*:*:*:repl:repl' > /var/lib/postgresql/.pgpass && \
-    chmod 600 /var/lib/postgresql/.pgpass && \
-    chown postgres:postgres /var/lib/postgresql/.pgpass && \
-    echo '*:*:*:repl:repl' > /root/.pgpass && \
-    chmod 600 /root/.pgpass && \
     su postgres -c "echo 'CHECKPOINT;' | /usr/bin/postgresql/postgres --single -D $POSTGRESQL_DATADIR postgres" && \
     su postgres -c "echo 'CREATE EXTENSION IF NOT EXISTS lwaldump; ALTER ROLE postgres SET search_path = pg_catalog, pg_temp;' | /usr/bin/postgresql/postgres --single -D $POSTGRESQL_DATADIR postgres"
 

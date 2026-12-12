@@ -1,8 +1,7 @@
 #!/bin/bash
 set -ex
 
-PG_MAJOR=$1
-PGDATA="/var/lib/postgresql/${PG_MAJOR}/main"
+PGDATA="/var/lib/postgresql/data"
 
 wait_pg() {
     tries=0
@@ -25,19 +24,15 @@ make_config() {
     cat /root/postgresql.conf > ${PGDATA}/postgresql.conf
     cat /root/pg_hba.conf > ${PGDATA}/pg_hba.conf
     chown postgres:postgres ${PGDATA}/postgresql.conf ${PGDATA}/pg_hba.conf
-    echo "include = '${PGDATA}/postgresql.conf'" > /etc/postgresql/${PG_MAJOR}/main/postgresql.conf
-    echo "data_directory = '${PGDATA}'" >> /etc/postgresql/${PG_MAJOR}/main/postgresql.conf
-    echo "hba_file = '${PGDATA}/pg_hba.conf'" >> ${PGDATA}/postgresql.conf
-    echo "ident_file = '/etc/postgresql/${PG_MAJOR}/main/pg_ident.conf'" >> ${PGDATA}/postgresql.conf
-    echo "include_if_exists = '${PGDATA}/conf.d/recovery.conf'" >> ${PGDATA}/postgresql.conf
+    cp /root/main_postgresql.conf /etc/postgresql/14/main/postgresql.conf
+    sudo -u postgres mkdir -p ${PGDATA}/conf.d
 }
 
 supervisorctl stop pgconsul
 
-pg_createcluster ${PG_MAJOR} main -- -k --auth-host=md5
+pg_createcluster 14 main -d ${PGDATA} -- -k --auth-host=md5
 make_config
-sudo -u postgres mkdir ${PGDATA}/conf.d
-pg_ctlcluster ${PG_MAJOR} main start && \
+pg_ctlcluster 14 main start && \
 if ! wait_pg
 then
     exit 1
@@ -47,3 +42,4 @@ sudo -u postgres psql --set ON_ERROR_STOP=1 -c "ALTER ROLE postgres SET search_p
 sudo -u postgres psql --set ON_ERROR_STOP=1 -c "CREATE USER repl WITH ENCRYPTED PASSWORD 'repl' REPLICATION SUPERUSER"
 sudo -u postgres psql --set ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS set (value integer primary key)"
 
+su - postgres -c "/usr/local/bin/gen_rec_conf.sh ${PRIMARY} ${PGDATA}/conf.d/recovery.conf"

@@ -26,8 +26,8 @@ FLAG_FILE = os.path.join(WORKING_DIR, '.pgconsul_rewind_fail.flag')
 STATUS_FILE = os.path.join(WORKING_DIR, 'pgconsul.status')
 LOCK_FILE = os.path.join(WORKING_DIR, '.pg_resetup.lock')
 
-PG_MAJOR = os.environ.get('PG_MAJOR', '13')
-DEFAULT_PGDATA = f'/var/lib/postgresql/{PG_MAJOR}/main'
+PG_MAJOR = '14'
+DEFAULT_PGDATA = '/var/lib/postgresql/data'
 
 REPL_USER = 'repl'
 REPL_PASSWORD = 'repl'
