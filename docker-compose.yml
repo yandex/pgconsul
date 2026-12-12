@@ -183,7 +183,7 @@ services:
       PGDATABASE: postgres
       PGUSER: repl
       PGPASSWORD: repl
-      WOODPECKER_INTERVAL: "0.01"
+      WOODPECKER_INTERVAL: "0.3"
     networks:
       pgconsul_net:
         ipv4_address: 192.168.233.19
