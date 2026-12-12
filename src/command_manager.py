@@ -5,7 +5,6 @@ from configparser import RawConfigParser
 
 from . import helpers
 
-
 _substitutions = {
     'pgdata': '%p',
     'primary_host': '%m',
@@ -33,6 +32,7 @@ class Commands:
 
 @helpers.decorate_all_class_methods(helpers.func_name_logger)
 class CommandManager:
+
     def __init__(self, commands: Commands):
         self._commands = commands
 

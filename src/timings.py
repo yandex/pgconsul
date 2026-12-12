@@ -7,7 +7,8 @@ persisted in ZooKeeper. Extracted mechanically from ``pgconsul`` (main.py)
 without changing observable behaviour.
 """
 import logging
-import subprocess
+# Required for the administrator-configured command.
+import subprocess  # noqa: S404  # nosec B404
 import time
 
 from .zk import Zookeeper
@@ -52,6 +53,6 @@ class TimingTracker:
             # Format the command with name and value
             cmd = cmd % (name, value)
             # Execute the external program
-            subprocess.run(cmd, shell=True, timeout=10)
+            subprocess.run(cmd, shell=True, timeout=10)  # noqa: S602  # nosec B602
         except Exception as e:
             logging.warning('Failed to execute log_timing command: %s', str(e))

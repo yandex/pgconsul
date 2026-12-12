@@ -24,8 +24,8 @@ from kazoo.exceptions import (
 from kazoo.handlers.threading import KazooTimeoutError, SequentialThreadingHandler
 from kazoo.security import make_digest_acl
 
-
 # === Domain exceptions ===
+
 
 class ZkClientError(Exception):
     """Base ZkClient error; wraps all transport-level failures."""
@@ -49,6 +49,7 @@ class ZkLockTimeout(ZkClientError):
 
 # === Connection state ===
 
+
 class ZkConnectionState(Enum):
     CONNECTED = 'connected'
     SUSPENDED = 'suspended'
@@ -61,8 +62,8 @@ _KAZOO_STATE_MAP = {
     KazooState.LOST: ZkConnectionState.LOST,
 }
 
-
 # === Lock handle ===
+
 
 class LockHandle:
     """Wraps a kazoo lock; translates exceptions to domain types."""
@@ -268,9 +269,15 @@ class ZkClient(object):
                 {
                     'default_acl': [acl],
                     'auth_data': [
-                        ('digest', '{username}:{password}'.format(username=self.config.username, password=self.config.password)),
+                        (
+                            'digest',
+                            '{username}:{password}'.format(
+                                username=self.config.username,
+                                password=self.config.password,
+                            ),
+                        ),
                     ],
-                }
+                },
             )
         if self.config.ssl:
             args.update(
@@ -280,7 +287,7 @@ class ZkClient(object):
                     'keyfile': self.config.key,
                     'ca': self.config.ca,
                     'verify_certs': self.config.verify_certs,
-                }
+                },
             )
         self._kazoo = KazooClient(**args)
 
@@ -301,8 +308,8 @@ class ZkClient(object):
 
     def _sleep_before_reconnect(self):
         """Exponential backoff with jitter."""
-        max_sleep = min(self._base_delay * 2 ** self._failed_inits_count, self.config.max_delay_on_reinit)
-        sleep_time = uniform(0, max_sleep)
+        max_sleep = min(self._base_delay * 2**self._failed_inits_count, self.config.max_delay_on_reinit)
+        sleep_time = uniform(0, max_sleep)  # noqa: S311  # nosec B311
         logging.warning(
             "ZK reconnection attempt #%d. Sleeping %.2fs (max: %.2fs, configured max: %ds)",
             self._failed_inits_count,

@@ -3,6 +3,7 @@ import socket
 
 
 class Notifier:
+
     def __init__(self, debug=False):
         """Instantiate a new notifier object. This will initiate a connection
         to the systemd notification socket.
@@ -46,7 +47,7 @@ class Notifier:
 
     def status(self, msg):
         """Set a service status message"""
-        self._send("STATUS=%s\n" % (msg,))
+        self._send("STATUS=%s\n" % (msg, ))
 
     def notify(self):
         """Report a healthy service state"""
