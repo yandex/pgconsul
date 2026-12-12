@@ -13,7 +13,8 @@ ENV PG_MAJOR=$PG_MAJOR
 ENV ZK_VERSION=$ZK_VERSION
 ENV LEIN_ROOT=1
 ENV USE_PGXS=1
-ENV POSTGRESQL_DATADIR=/var/lib/postgresql/data
+
+VOLUME /repo
 
 # ---------------------------------------------------------------------------
 # apt repositories: PostgreSQL, Docker CLI
@@ -78,17 +79,14 @@ RUN apt-get update && \
 # ---------------------------------------------------------------------------
 # PostgreSQL: server, client, dev headers, contrib extensions
 # ---------------------------------------------------------------------------
-RUN echo "wal_level = replica" >> /etc/postgresql-common/createcluster.conf && \
-    apt-get install \
+RUN apt-get install \
         libpq5 \
         postgresql-$PG_MAJOR \
         postgresql-client-$PG_MAJOR \
         postgresql-client-common \
         postgresql-common \
         postgresql-server-dev-$PG_MAJOR && \
-    ln -s /usr/lib/postgresql/$PG_MAJOR/bin /usr/bin/postgresql && \
-    pg_dropcluster $PG_MAJOR main && \
-    pg_createcluster $PG_MAJOR main -d /var/lib/postgresql/data -- -k --auth-host=md5
+    ln -s /usr/lib/postgresql/$PG_MAJOR/bin /usr/bin/postgresql
 
 # lwaldump: WAL inspection extension for pgconsul
 RUN git clone https://github.com/g0djan/lwaldump.git /tmp/lwaldump && \
@@ -140,13 +138,10 @@ RUN pip3 install --timeout 120 --retries 3 "faultstorm[postgres] @ ${FAULTSTORM_
     cp "$SCRIPTS_DIR/process_freezer.supervisor.conf" /usr/share/faultstorm/process_freezer.conf
 
 # ---------------------------------------------------------------------------
-# pgconsul: virtualenv with dependencies (pgconsul itself is mounted from
-# the host at runtime via a volume, see docker-compose.yml)
+# Supervisor basic config
 # ---------------------------------------------------------------------------
-COPY requirements.txt Makefile setup.py /repo/
-RUN python3 -m venv /opt/yandex/pgconsul && \
-    /opt/yandex/pgconsul/bin/pip install wheel && \
-    /opt/yandex/pgconsul/bin/pip install --pre -r /repo/requirements.txt
+COPY docker/base/supervisord.conf /etc/supervisor/supervisord.conf
+RUN mkdir -p /var/log/supervisor
 
 # ---------------------------------------------------------------------------
 # SSH: static throwaway keypair, every container is both client and server
@@ -156,6 +151,7 @@ RUN echo 'HostKeyAlgorithms +ssh-rsa\nPubkeyAcceptedKeyTypes +ssh-rsa' >> /etc/s
     cp /root/.ssh/id_rsa.pub /root/.ssh/authorized_keys && \
     chmod 700 /root/.ssh && \
     chmod 600 /root/.ssh/id_rsa
+COPY docker/base/ssh.conf /etc/supervisor/conf.d/ssh.conf
 
 # ---------------------------------------------------------------------------
 # TLS certificates: generate a CA and one server certificate covering every
@@ -167,50 +163,65 @@ COPY docker/base/generate_certs.sh docker/base/entrypoint.sh /usr/local/bin/
 RUN /usr/local/bin/generate_certs.sh $(cat /usr/share/pgconsul-certs/test_hosts.txt)
 
 # ---------------------------------------------------------------------------
+# Rsyncd for archive container
+# ---------------------------------------------------------------------------
+COPY docker/backup/rsync.secrets /etc/rsync.secrets
+COPY docker/backup/rsyncd.conf /etc/rsyncd.conf
+RUN mkdir -p /archive && chown backup:backup /archive && chmod 600 /etc/rsync.secrets
+
+# ---------------------------------------------------------------------------
 # Test stand configuration: config files, directories, permissions, and
 # initial PostgreSQL bootstrap. The quorum config is the default for all
 # variants (behave, jepsen, faultstorm); child images only overwrite the
 # supervisor program configs and install pgconsul from src/.
 # ---------------------------------------------------------------------------
-COPY docker/base/supervisord.conf /etc/supervisor/supervisord.conf
-COPY docker/base/ssh.conf /etc/supervisor/conf.d/ssh.conf
-COPY docker/pgconsul/supervisor.conf /etc/supervisor/conf.d/pgconsul.conf
-COPY docker/backup/rsync.secrets /etc/rsync.secrets
-COPY docker/backup/rsyncd.conf /etc/rsyncd.conf
-COPY docker/pgconsul/pgconsul.conf /etc/pgconsul.conf
 COPY docker/pgconsul/pgbouncer.ini /etc/pgbouncer/pgbouncer.ini
 COPY docker/pgconsul/userlist.txt /etc/pgbouncer/userlist.txt
+RUN touch /var/log/pgbouncer.log && chown postgres:postgres /var/log/pgbouncer.log
+
+COPY docker/pgconsul/postgresql.conf /root/postgresql.conf
+COPY docker/pgconsul/pg_hba.conf /root/pg_hba.conf
+COPY docker/pgconsul/main_postgresql.conf /root/main_postgresql.conf
+COPY docker/pgconsul/pgconsul.conf /etc/pgconsul.conf
 COPY docker/pgconsul/sudoers /etc/sudoers.d/pgconsul
 COPY docker/pgconsul/archive.passwd /etc/archive.passwd
-COPY docker/pgconsul/postgresql.conf $POSTGRESQL_DATADIR/postgresql.conf
-COPY docker/pgconsul/pg_hba.conf $POSTGRESQL_DATADIR/pg_hba.conf
-COPY docker/pgconsul/main_postgresql.conf /etc/postgresql/$PG_MAJOR/main/postgresql.conf
-COPY docker/pgconsul/main_postgresql.conf /root/main_postgresql.conf
-COPY docker/pgconsul/pg_hba.conf /root/pg_hba.conf
-COPY docker/pgconsul/postgresql.conf /root/postgresql.conf
 COPY docker/pgconsul/promote /usr/bin/promote
 COPY docker/pgconsul/pgpass /var/lib/postgresql/.pgpass
 COPY docker/pgconsul/pgpass /root/.pgpass
 COPY docker/pgconsul/gen_rec_conf.sh /usr/local/bin/gen_rec_conf.sh
 COPY docker/pgconsul/setup.sh /usr/local/bin/setup.sh
 COPY docker/pgconsul/pg_resetup.py /usr/local/bin/pg_resetup.py
-COPY docker/pgconsul/gen_rec_conf_with_slot.sh docker/pgconsul/gen_rec_conf_without_slot.sh \
-     docker/pgconsul/cleanup_stale_postmaster_pid.sh /usr/local/bin/
+COPY docker/pgconsul/gen_rec_conf_with_slot.sh \
+     docker/pgconsul/gen_rec_conf_without_slot.sh \
+     docker/pgconsul/cleanup_stale_postmaster_pid.sh \
+     /usr/local/bin/
 
-RUN chmod 666 $POSTGRESQL_DATADIR/postgresql.conf $POSTGRESQL_DATADIR/pg_hba.conf && \
-    chmod 600 /etc/archive.passwd /etc/rsync.secrets /var/lib/postgresql/.pgpass /root/.pgpass && \
-    chmod 755 /usr/bin/promote && \
-    chmod +x /usr/local/bin/setup.sh /usr/local/bin/gen_rec_conf.sh && \
-    cp /etc/postgresql/$PG_MAJOR/main/pg_ident.conf $POSTGRESQL_DATADIR && \
-    mkdir -p $POSTGRESQL_DATADIR/conf.d /archive /var/log/supervisor /var/log/pgconsul \
-        /var/run/pgconsul /var/run/postgresql /var/run/postgresql/pg_stat_tmp && \
-    chown backup:backup /archive && \
-    chown postgres:postgres $POSTGRESQL_DATADIR/pg_ident.conf $POSTGRESQL_DATADIR/conf.d \
-        /etc/archive.passwd /var/log/postgresql /var/log/pgconsul \
-        /var/run/pgconsul /var/run/postgresql /var/run/postgresql/pg_stat_tmp \
-        /var/lib/postgresql/.pgpass && \
-    touch /var/log/pgbouncer.log && chown postgres:postgres /var/log/pgbouncer.log && \
-    su postgres -c "echo 'CHECKPOINT;' | /usr/bin/postgresql/postgres --single -D $POSTGRESQL_DATADIR postgres" && \
-    su postgres -c "echo 'CREATE EXTENSION IF NOT EXISTS lwaldump; ALTER ROLE postgres SET search_path = pg_catalog, pg_temp;' | /usr/bin/postgresql/postgres --single -D $POSTGRESQL_DATADIR postgres"
+RUN chmod 600 /etc/archive.passwd /var/lib/postgresql/.pgpass /root/.pgpass && \
+    chmod 755 /usr/bin/promote /usr/local/bin/setup.sh /usr/local/bin/gen_rec_conf.sh && \
+    mkdir -p  \
+        /var/log/pgconsul \
+        /var/run/pgconsul \ 
+        /var/run/postgresql \
+        /var/run/postgresql/pg_stat_tmp && \
+    chown postgres:postgres \
+        /etc/archive.passwd \
+        /var/log/postgresql \
+        /var/log/pgconsul \
+        /var/run/pgconsul \
+        /var/run/postgresql \
+        /var/run/postgresql/pg_stat_tmp \
+        /var/lib/postgresql/.pgpass
+
+RUN /usr/local/bin/setup.sh $PG_MAJOR
+
+# ---------------------------------------------------------------------------
+# pgconsul: dependencies installed into system python (pgconsul itself is
+# mounted from the host at runtime via a volume, see docker-compose.yml)
+# ---------------------------------------------------------------------------
+COPY requirements.txt /repo/requirements.txt
+RUN pip3 install --pre -r /repo/requirements.txt && \
+    ln -sf /repo/src /usr/local/lib/python3.10/dist-packages/pgconsul && \
+    ln -sf /repo/bin/pgconsul /usr/local/bin/pgconsul && \
+    ln -sf /repo/bin/pgconsul-util /usr/local/bin/pgconsul-util
 
 CMD ["/usr/local/bin/entrypoint.sh"]

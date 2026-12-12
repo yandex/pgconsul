@@ -1,1 +1,1 @@
-su - postgres -c '/usr/lib/postgresql/14/bin/pg_ctl -D /var/lib/postgresql/data promote'
+su - postgres -c '/usr/bin/postgresql/pg_ctl -D /var/lib/postgresql/data promote'

@@ -18,7 +18,7 @@ do
     docker exec pgconsul_postgresql${i}_1 ps -eo pid,ppid,stat,etimes,comm > \
         logs/postgresql${i}/processes.log 2>&1 || true
     docker exec pgconsul_postgresql${i}_1 cat \
-        /var/log/postgresql/postgresql-14-main.log > \
+        /var/log/postgresql/postgresql-main.log > \
         logs/postgresql${i}/postgresql.log
     docker logs --tail all pgconsul_zookeeper${i}_1 > \
         logs/zookeeper${i}/zk.log 2>&1
