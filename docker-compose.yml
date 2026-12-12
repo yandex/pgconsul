@@ -179,10 +179,10 @@ services:
     init: true
     environment:
       PGHOST: postgresql1,postgresql2,postgresql3,postgresql4,postgresql5
-      PGPORT: "6432"
+      PGPORT: 6432
       PGDATABASE: postgres
-      PGUSER: postgres
-      PGPASSWORD: ""
+      PGUSER: repl
+      PGPASSWORD: repl
       WOODPECKER_INTERVAL: "0.01"
     networks:
       pgconsul_net:

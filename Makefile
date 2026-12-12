@@ -65,6 +65,12 @@ build: ensure_baseimage
 	docker compose -p $(PROJECT) down --remove-orphans
 	docker compose -p $(PROJECT) build zookeeper1 zookeeper2 zookeeper3 backup1 woodpecker
 
+up:
+	docker compose -p $(PROJECT) up
+
+down:
+	docker compose -p $(PROJECT) down --remove-orphans
+
 build_package:
 	docker build -f ./docker/dpkg/Dockerfile . --tag pgconsul_package_build:1.0 && docker run -e VERSION=$(BUILD_VERSION) -e BUILD_NUMBER=$(BUILD_NUM) pgconsul_package_build:1.0
 

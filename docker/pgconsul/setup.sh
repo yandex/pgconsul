@@ -2,7 +2,6 @@
 set -ex
 
 PG_MAJOR=$1
-PRIMARY=$2
 PGDATA="/var/lib/postgresql/${PG_MAJOR}/main"
 
 wait_pg() {
@@ -48,4 +47,3 @@ sudo -u postgres psql --set ON_ERROR_STOP=1 -c "ALTER ROLE postgres SET search_p
 sudo -u postgres psql --set ON_ERROR_STOP=1 -c "CREATE USER repl WITH ENCRYPTED PASSWORD 'repl' REPLICATION SUPERUSER"
 sudo -u postgres psql --set ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS set (value integer primary key)"
 
-su - postgres -c "/usr/local/bin/gen_rec_conf.sh ${PRIMARY} ${PGDATA}/conf.d/recovery.conf" 
