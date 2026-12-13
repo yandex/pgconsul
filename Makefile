@@ -86,7 +86,7 @@ jepsen_test:
 	docker compose -p $(PROJECT) -f jepsen-compose.yml down --remove-orphans
 	docker compose -p $(PROJECT) -f jepsen-compose.yml up -d
 	mkdir -p logs
-	(docker exec pgconsul_jepsen_1 /root/jepsen/run.sh >logs/jepsen.log 2>&1 && tail -n 4 logs/jepsen.log && ./docker/jepsen/save_logs.sh $(PG_MAJOR)) || (./docker/jepsen/save_logs.sh $(PG_MAJOR) && tail -n 18 logs/jepsen.log && exit 1)
+	(sleep 5; docker exec pgconsul_jepsen_1 /root/jepsen/run.sh >logs/jepsen.log 2>&1 && tail -n 4 logs/jepsen.log && ./docker/jepsen/save_logs.sh $(PG_MAJOR)) || (./docker/jepsen/save_logs.sh $(PG_MAJOR) && tail -n 18 logs/jepsen.log && exit 1)
 	docker compose -p $(PROJECT) -f jepsen-compose.yml down --rmi all
 
 check_test: build_pgconsul
