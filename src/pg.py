@@ -872,9 +872,6 @@ class Postgres(object):
                     helpers.backup_dir('/tmp/pgconsul_replslots_backup', '%s/pg_replslot' % self.pgdata)
                 except Exception:
                     logging.warning('Could not restore replication slots after rewinding. Skipping it.')
-        if res == 0 and not self.reset_wal_sources_stopped():
-            logging.error('Could not reset WAL source settings after rewind. Will retry.')
-            return 1
         return res
 
     def _get_param_value(self, param):

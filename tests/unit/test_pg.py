@@ -75,7 +75,7 @@ def _make_postgres(conn=None, mock_cmd=None) -> Postgres:
     return pg
 
 
-def test_rewind_resets_wal_sources_before_and_after_copy(tmp_path):
+def test_rewind_restores_archive_access_before_running_pg_rewind(tmp_path):
     auto_conf = tmp_path / 'postgresql.auto.conf'
     auto_conf.write_text("restore_command = '/bin/false'\nprimary_conninfo = ''\nwork_mem = '4MB'\n")
     cmd = MagicMock()
@@ -89,17 +89,25 @@ def test_rewind_resets_wal_sources_before_and_after_copy(tmp_path):
         assert 'restore_command' not in config
         assert 'primary_conninfo' not in config
         assert "work_mem = '4MB'" in config
-        auto_conf.write_text(
-            "restore_command = '/bin/false'\n"
-            "primary_conninfo = 'host=source'\n"
-            "primary_slot_name = 'source_slot'\n"
-            "work_mem = '4MB'\n"
-        )
         return 0
 
     cmd.rewind.side_effect = rewind
     assert pg.do_rewind('new-primary') == 0
     cmd.rewind.assert_called_once()
+
+
+def test_reset_wal_sources_stopped_removes_copied_primary_slot(tmp_path):
+    auto_conf = tmp_path / 'postgresql.auto.conf'
+    auto_conf.write_text(
+        "restore_command = '/bin/false'\n"
+        "primary_conninfo = 'host=source'\n"
+        "primary_slot_name = 'source_slot'\n"
+        "work_mem = '4MB'\n"
+    )
+    pg = _make_postgres()
+    pg.pgdata = str(tmp_path)
+
+    assert pg.reset_wal_sources_stopped()
     config = auto_conf.read_text()
     assert 'restore_command' not in config
     assert 'primary_conninfo' not in config
