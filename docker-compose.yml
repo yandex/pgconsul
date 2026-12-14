@@ -2,9 +2,7 @@ version: '2.2'
 
 services:
   zookeeper1:
-    build:
-      context: .
-      dockerfile: docker/zookeeper/Dockerfile
+    image: pgconsul:zookeeper
     privileged: true
     hostname: pgconsul_zookeeper1_1
     domainname: pgconsul_pgconsul_net
@@ -15,9 +13,7 @@ services:
       pgconsul_net:
         ipv4_address: 192.168.233.10
   zookeeper2:
-    build:
-      context: .
-      dockerfile: docker/zookeeper/Dockerfile
+    image: pgconsul:zookeeper
     privileged: true
     hostname: pgconsul_zookeeper2_1
     domainname: pgconsul_pgconsul_net
@@ -28,9 +24,7 @@ services:
       pgconsul_net:
         ipv4_address: 192.168.233.11
   zookeeper3:
-    build:
-      context: .
-      dockerfile: docker/zookeeper/Dockerfile
+    image: pgconsul:zookeeper
     privileged: true
     hostname: pgconsul_zookeeper3_1
     domainname: pgconsul_pgconsul_net
@@ -41,9 +35,7 @@ services:
       pgconsul_net:
         ipv4_address: 192.168.233.12
   backup1:
-    build:
-      context: .
-      dockerfile: docker/backup/Dockerfile
+    image: pgconsul:backup
     hostname: pgconsul_backup_1
     domainname: pgconsul_pgconsul_net
     init: true
@@ -51,9 +43,7 @@ services:
       pgconsul_net:
         ipv4_address: 192.168.233.13
   postgresql1:
-    build:
-      context: .
-      dockerfile: docker/pgconsul/Dockerfile
+    image: pgconsul:pgconsul
     privileged: true
     hostname: pgconsul_postgresql1_1
     domainname: pgconsul_pgconsul_net
@@ -75,9 +65,7 @@ services:
       pgconsul_net:
         ipv4_address: 192.168.233.14
   postgresql2:
-    build:
-      context: .
-      dockerfile: docker/pgconsul/Dockerfile
+    image: pgconsul:pgconsul
     privileged: true
     hostname: pgconsul_postgresql2_1
     domainname: pgconsul_pgconsul_net
@@ -99,9 +87,7 @@ services:
       pgconsul_net:
         ipv4_address: 192.168.233.15
   postgresql3:
-    build:
-      context: .
-      dockerfile: docker/pgconsul/Dockerfile
+    image: pgconsul:pgconsul
     privileged: true
     hostname: pgconsul_postgresql3_1
     domainname: pgconsul_pgconsul_net
@@ -123,9 +109,7 @@ services:
       pgconsul_net:
         ipv4_address: 192.168.233.16
   postgresql4:
-    build:
-      context: .
-      dockerfile: docker/pgconsul/Dockerfile
+    image: pgconsul:pgconsul
     privileged: true
     hostname: pgconsul_postgresql4_1
     domainname: pgconsul_pgconsul_net
@@ -147,9 +131,7 @@ services:
       pgconsul_net:
         ipv4_address: 192.168.233.17
   postgresql5:
-    build:
-      context: .
-      dockerfile: docker/pgconsul/Dockerfile
+    image: pgconsul:pgconsul
     privileged: true
     hostname: pgconsul_postgresql5_1
     domainname: pgconsul_pgconsul_net
@@ -171,9 +153,7 @@ services:
       pgconsul_net:
         ipv4_address: 192.168.233.18
   woodpecker:
-    build:
-      context: .
-      dockerfile: docker/woodpecker/Dockerfile
+    image: pgconsul:woodpecker
     hostname: pgconsul_woodpecker_1
     domainname: pgconsul_pgconsul_net
     init: true
