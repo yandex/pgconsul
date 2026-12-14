@@ -197,9 +197,11 @@ def start(config):
         pidfile.acquire()
     except AlreadyLocked:
         try:
-            os.kill(pidfile.read_pid(), 0)
-            print('Already running!')
-            sys.exit(1)
+            pid = pidfile.read_pid()
+            if pid is not None:
+                os.kill(pid, 0)
+                print('Already running!')
+                sys.exit(1)
         except OSError:
             pass
 
