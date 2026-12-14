@@ -872,6 +872,9 @@ class Postgres(object):
                     helpers.backup_dir('/tmp/pgconsul_replslots_backup', '%s/pg_replslot' % self.pgdata)
                 except Exception:
                     logging.warning('Could not restore replication slots after rewinding. Skipping it.')
+        if res == 0 and not self.reset_wal_sources_stopped():
+            logging.error('Could not reset WAL source settings after rewind. Will retry.')
+            return 1
         return res
 
     def _get_param_value(self, param):
@@ -963,7 +966,9 @@ class Postgres(object):
         return self._alter_system_set_param('restore_command', self.DISABLED_RESTORE_COMMAND)
 
     def reset_wal_sources_stopped(self):
-        return self._alter_system_stopped('restore_command', None) and self._alter_system_stopped('primary_conninfo', None)
+        return (self._alter_system_stopped('restore_command', None)
+                and self._alter_system_stopped('primary_conninfo', None)
+                and self._alter_system_stopped('primary_slot_name', None))
 
     def resume_restoring_wal(self):
         return self._alter_system_set_param('restore_command', reset=True)
