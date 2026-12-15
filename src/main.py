@@ -396,7 +396,7 @@ class Pgconsul:
                 self.resolve_zk_primary_lock(my_hostname)
             elif role == 'replica' and not self.is_in_maintenance:
                 logging.debug("Upper exception was for replica")
-                self.handle_detached_replica(db_state)
+                self.handle_detached_replica()
                 self.zk.re_init()
             else:
                 self.zk.re_init()
@@ -616,7 +616,7 @@ class Pgconsul:
             logging.warning('Lock in ZK is being held by %s. We should return to cluster here.', holder)
             self._return_to_cluster(holder, 'primary')
 
-    def handle_detached_replica(self, db_state: DbState):
+    def handle_detached_replica(self):
         close_detached_replica_after = self.config.close_detached_after
         if not close_detached_replica_after:
             return
