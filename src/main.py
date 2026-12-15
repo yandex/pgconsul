@@ -401,7 +401,7 @@ class Pgconsul:
                 self.resolve_zk_primary_lock(my_hostname)
             elif role == 'replica' and not self.is_in_maintenance:
                 logging.debug("Upper exception was for replica")
-                self.handle_detached_replica(db_state)
+                self.handle_detached_replica()
                 self.zk.re_init()
             else:
                 self.zk.re_init()
@@ -621,7 +621,7 @@ class Pgconsul:
             logging.warning('Lock in ZK is being held by %s. We should return to cluster here.', holder)
             self._return_to_cluster(holder, 'primary')
 
-    def handle_detached_replica(self, db_state: DbState):
+    def handle_detached_replica(self):
         close_detached_replica_after = self.config.close_detached_after
         if not close_detached_replica_after:
             return
@@ -633,6 +633,9 @@ class Pgconsul:
                 f'{close_detached_replica_after} seconds; keeping replica open'
             )
             return
+        # A ZK read can block long enough to make the initial PostgreSQL snapshot stale.
+        db_state = self.db.get_state()
+        now = time.time()
         if not db_state.require('wal_receiver'):
             logging.debug('Stopping pooler for replica with lost ZK connection and without walreceiver running')
             self.db.pgpooler('stop')
