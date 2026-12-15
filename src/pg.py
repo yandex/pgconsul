@@ -9,6 +9,7 @@ import json
 import logging
 from functools import partial
 import os
+import re
 import signal
 import selectors
 import socket
@@ -37,6 +38,11 @@ TRANSIENT_ERRORS = {
 }
 
 psycopg2.extensions.register_type(DEC2INT_TYPE)
+
+
+def _lsn_parts(lsn: str) -> tuple[int, int]:
+    high, low = lsn.split('/')
+    return int(high, 16), int(low, 16)
 
 
 def _get_names(cur):
@@ -604,6 +610,40 @@ class Postgres(object):
         cur = self._exec_query('SELECT pid FROM pg_stat_wal_receiver WHERE status = \'streaming\'')
         return bool(cur.fetchall())
 
+    def replayed_past_fork(self, primary_tli: int | None) -> bool:
+        if not primary_tli or primary_tli <= 1:
+            return False
+
+        path = os.path.join(self.pgdata, 'pg_wal', f'{primary_tli:08X}.history')
+        try:
+            with open(path, encoding='ascii', errors='replace') as history:
+                # Read the required recovery LSN and its timeline together. A checkpoint
+                # timeline can still be old after replay has crossed onto the new timeline.
+                with contextlib.closing(self._exec_query("""
+                    SELECT min_recovery_end_timeline, min_recovery_end_lsn
+                    FROM pg_catalog.pg_control_recovery()
+                    WHERE pg_catalog.pg_is_in_recovery()
+                      AND min_recovery_end_timeline > 0 AND min_recovery_end_timeline < %(primary_tli)s
+                """, primary_tli=primary_tli)) as cursor:
+                    recovery = cursor.fetchone()
+                if not recovery:
+                    return False
+                tli, lsn = recovery
+                for line in history:
+                    fields = line.split(None, 2)
+                    if len(fields) < 2 or fields[0] != str(tli):
+                        continue
+                    fork = fields[1]
+                    if re.fullmatch(r'[0-9A-Fa-f]{1,8}/[0-9A-Fa-f]{1,8}', fork) and _lsn_parts(lsn) > _lsn_parts(fork):
+                        logging.warning('Recovery point %s on timeline %s is past fork %s in %s', lsn, tli, fork, path)
+                        return True
+                    return False
+        except FileNotFoundError:
+            pass  # The new timeline history may still be in transit.
+        except (OSError, psycopg2.Error) as exc:
+            logging.warning('Could not check the recovery point against %s: %s', path, exc)
+        return False
+
     def is_ready_for_pg_rewind(self):
         """
         Check if pg_rewind could be used on local postgresql
@@ -808,6 +848,11 @@ class Postgres(object):
         """
         Run pg_rewind on localhost against primary_host
         """
+        # pg_rewind --restore-target-wal needs the target's archive restore command.
+        if not self.reset_wal_sources_stopped():
+            logging.error('Could not reset WAL source settings before rewind. Will retry.')
+            return 1
+
         if self.config.use_replication_slots:
             #
             # We should move pg_replslot directory somewhere before rewind
@@ -874,13 +919,18 @@ class Postgres(object):
         pooler_port_available, pooler_service_running = self.pgpooler('status')
         if pooler_service_running and not pooler_port_available:
             logging.warning('Service alive, but pooler not accepting connections, restarting.')
-            self.pgpooler('stop')
-            self.pgpooler('start')
-            logging.info('Pooler restarted successfully')
+            stopped = self.pgpooler('stop')
+            started = self.pgpooler('start')
+            if stopped and started:
+                logging.info('Pooler restarted successfully')
+            else:
+                logging.error('Pooler restart failed (stop=%s, start=%s)', stopped, started)
         elif not pooler_service_running:
             logging.info('Pooler not running, starting it')
-            self.pgpooler('start')
-            logging.info('Pooler started successfully')
+            if self.pgpooler('start'):
+                logging.info('Pooler started successfully')
+            else:
+                logging.error('Pooler start failed')
 
     def ensure_archive_mode(self):
         archive_mode = self._get_param_value('archive_mode')
@@ -912,6 +962,11 @@ class Postgres(object):
     def stop_restoring_wal(self):
         return self._alter_system_set_param('restore_command', self.DISABLED_RESTORE_COMMAND)
 
+    def reset_wal_sources_stopped(self):
+        return (self._alter_system_stopped('restore_command', None)
+                and self._alter_system_stopped('primary_conninfo', None)
+                and self._alter_system_stopped('primary_slot_name', None))
+
     def resume_restoring_wal(self):
         return self._alter_system_set_param('restore_command', reset=True)
 
@@ -940,11 +995,14 @@ class Postgres(object):
     #
     def _alter_system_stopped(self, param, set_value):
         """
-        Set param to value while PostgreSQL is stopped.
+        Set or reset param while PostgreSQL is stopped.
         Method should be called only with stopped PostgreSQL.
         """
         try:
-            logging.info(f'ACTION. Setting {param} to {set_value} in postgresql.auto.conf')
+            if set_value is None:
+                logging.info(f'ACTION. Resetting {param} in postgresql.auto.conf')
+            else:
+                logging.info(f'ACTION. Setting {param} to {set_value} in postgresql.auto.conf')
             config = self._get_postgresql_auto_conf()
             current_file = os.path.join(self.pgdata, 'postgresql.auto.conf')
             new_file = os.path.join(self.pgdata, 'postgresql.auto.conf.new')
@@ -953,8 +1011,15 @@ class Postgres(object):
                 logging.debug(f'Param {param} already has value {set_value} in postgresql.auto.conf')
                 return True
             logging.debug(f'Changing {param} from {old_value} to {set_value} in postgresql.auto.conf')
-            config[param] = set_value
-            with open(new_file, 'w') as fobj:
+            if set_value is None:
+                del config[param]
+            else:
+                config[param] = set_value
+            try:
+                os.unlink(new_file)
+            except FileNotFoundError:
+                pass
+            with os.fdopen(os.open(new_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as fobj:
                 fobj.write('# Do not edit this file manually!\n')
                 fobj.write('# It will be overwritten by the ALTER SYSTEM command.\n')
                 for key, value in config.items():

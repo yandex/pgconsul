@@ -65,6 +65,8 @@ def _make_instance():
         election_loser_timeout=0,
     )
     inst._master_lost_ts = None
+    inst._primary_healthcheck_host = None
+    inst._primary_unreachable_since = None
     inst._is_single_node = False
     inst._slot_manager = MagicMock()
     inst._replication_manager = MagicMock()
@@ -147,9 +149,8 @@ class TestNonHaReplicaIterPropagation:
         inst = _make_instance()
         inst.zk.get_host_op.return_value = None
         inst.config.stream_from = 'upstream'
-        # Force streaming=True so we reach start_pooler → pgpooler('status') (DB call).
         with patch.object(inst, '_get_streaming_replica_from_replics_info', return_value=ReplicaInfo.from_dict({'state': 'streaming'})):
-            inst.db.pgpooler.side_effect = PostgresConnectionError('db down')
+            inst.db.ensure_restoring_wal.side_effect = PostgresConnectionError('db down')
 
             zk_state = ZkState(
                 alive=True,

@@ -11,13 +11,16 @@ import yaml
 import socket
 import sys
 import logging
+from contextlib import closing
 
 from . import read_config, init_logging
+from .command_manager import create_command_manager
+from .pg import create_postgres
 from .zk import create_zk, Zookeeper, ZookeeperException
 from . import helpers
 from . import utils
 from .types import ReplicaInfos
-from .exceptions import SwitchoverException, FailoverException, ResetException
+from .exceptions import SwitchoverException, FailoverException, PostgresConnectionTimeout, ResetException
 
 
 class ParseHosts(argparse.Action):
@@ -55,6 +58,10 @@ def entry():
     except Exception as exc:
         logging.exception(exc)
         sys.exit(1)
+
+
+def _create_cli_zk(config):
+    return create_zk(config=config, lock_contender_name=helpers.get_cli_lock_contender_name())
 
 
 def maintenance_enabled(zk: Zookeeper):
@@ -104,7 +111,7 @@ def maintenance(opts, conf):
     """
     Enable or disable maintenance mode.
     """
-    with create_zk(config=conf) as zk:
+    with _create_cli_zk(config=conf) as zk:
         if opts.mode == 'enable':
             enable_maintenance(zk, opts.timeout, opts.wait_all)
         elif opts.mode == 'disable':
@@ -116,13 +123,79 @@ def maintenance(opts, conf):
             print('{val}d'.format(val=val))
 
 
+def pg_restart(opts, conf):
+    if opts.timeout <= 0:
+        raise RuntimeError('Restart timeout must be positive')
+
+    with closing(create_postgres(conf, create_command_manager(conf))) as db, _create_cli_zk(conf) as zk:
+        if not db.is_alive():
+            raise RuntimeError('Local PostgreSQL is unavailable')
+        hostname = helpers.get_hostname()
+        try:
+            if not zk.try_enable_maintenance():
+                raise RuntimeError('A cluster maintenance operation already exists')
+        except (ZookeeperException, RuntimeError):
+            logging.error('Could not enable cluster maintenance before PostgreSQL restart')
+            raise
+
+        def maintenance_confirmed():
+            hosts = zk.get_alive_hosts(catch_except=False)
+            return bool(hosts) and all(zk.get_host_maintenance_status(host) == 'enable' for host in {hostname, *hosts})
+
+        def disable_maintenance():
+            try:
+                if zk.write_maintenance_status('disable'):
+                    return True
+                logging.error('Could not disable cluster maintenance')
+            except ZookeeperException:
+                logging.exception('Could not disable cluster maintenance')
+            return False
+
+        def postgres_ready():
+            try:
+                return db.is_alive()
+            except PostgresConnectionTimeout:
+                return False
+
+        try:
+            if not helpers.await_for(maintenance_confirmed, opts.timeout, 'maintenance confirmation'):
+                raise RuntimeError('Cluster did not confirm maintenance mode')
+        except (Exception, KeyboardInterrupt):
+            logging.error('Could not confirm cluster maintenance before PostgreSQL restart')
+            disable_maintenance()
+            raise
+
+        try:
+            db.checkpoint()
+        except (Exception, KeyboardInterrupt):
+            logging.error('Could not complete PostgreSQL checkpoint before restart')
+            disable_maintenance()
+            raise
+
+        if zk.get_maintenance_status() != 'enable':
+            raise RuntimeError('Maintenance mode was removed before PostgreSQL restart')
+        try:
+            if db.stop_postgresql(timeout=opts.timeout) != 0:
+                raise RuntimeError('Could not stop PostgreSQL')
+            if db.start_postgresql(timeout=opts.timeout) != 0:
+                raise RuntimeError('Could not start PostgreSQL')
+            if not helpers.await_for(postgres_ready, opts.timeout, 'PostgreSQL readiness'):
+                raise RuntimeError('PostgreSQL did not become ready after restart')
+        except (Exception, KeyboardInterrupt):
+            logging.warning('Leaving cluster maintenance enabled after an unconfirmed restart')
+            raise
+
+        if not disable_maintenance():
+            raise RuntimeError('PostgreSQL restarted but cluster maintenance could not be disabled')
+
+
 def initzk(opts, conf):
     """
     Creates structures in zk.MEMBERS_PATH corresponding
     to members` names or checks if it has been done earlier.
     """
     try:
-        zk: Zookeeper = create_zk(config=conf,)
+        zk: Zookeeper = _create_cli_zk(config=conf)
     except Exception as exc:
         # ZK is unreachable: connection failure is indistinguishable from "not initialized".
         if opts.test:
@@ -184,7 +257,7 @@ def failover(opts, conf):
     Operations during failover.
     """
     try:
-        fail = utils.Failover(conf=conf)
+        fail = utils.Failover(conf=conf, lock_contender_name=helpers.get_cli_lock_contender_name())
         if opts.reset:
             return fail.reset()
     except FailoverException as exc:
@@ -196,7 +269,7 @@ def reset_all(opts, conf):
     """
     Resets all nodes in ZK, except for zk.MEMBERS_PATH
     """
-    with create_zk(config=conf) as zk:
+    with _create_cli_zk(config=conf) as zk:
         logging.debug("resetting all ZK nodes")
         all_nodes = zk.get_root_children()
         if all_nodes is None:
@@ -246,7 +319,7 @@ def show_info(opts, conf):
 
 
 def _show_info(opts, conf):
-    with create_zk(config=conf) as zk:
+    with _create_cli_zk(config=conf) as zk:
         state = zk.get_state()
         zk_state = state.to_dict()
         zk_state['primary'] = zk_state.pop('lock_holder')  # rename field name to avoid misunderstandings
@@ -365,6 +438,14 @@ def parse_args():
         '-t', '--timeout', help='Set timeout for maintenance command with --wait_all option', type=int, default=5 * 60
     )
     maintenance_arg.set_defaults(action=maintenance)
+
+    restart_arg = subarg.add_parser('restart', help='restart local PostgreSQL in cluster maintenance mode')
+    restart_arg.add_argument('service', choices=('postgresql', 'pg'), help='local PostgreSQL service')
+    restart_arg.add_argument(
+        '-t', '--timeout', type=int, default=5 * 60,
+        help='seconds for each wait and any %%t in pg_stop or pg_start (default: 300)',
+    )
+    restart_arg.set_defaults(action=pg_restart)
 
     # Info command
     info_arg = subarg.add_parser('info', help='info about cluster')

@@ -99,6 +99,7 @@ def get_pgconsul_config(name: str = "default", **overrides: Any) -> TestConfig:
         cross_dc_delays=generate_random_cross_dc_delays(),
         db_zk_delay_ms=0,
         add_interval=0,
+        availability_interval=1.0,
         fault_active_duration=120,
     )
     defaults.update(overrides)

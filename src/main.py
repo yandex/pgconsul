@@ -119,6 +119,8 @@ class Pgconsul:
         self._is_single_node: bool | None = False
         self.notifier = sdnotify.Notifier()
         self._master_lost_ts: float|None = None
+        self._primary_healthcheck_host: str | None = None
+        self._primary_unreachable_since: float | None = None
         self._debug_counters: dict[str, int] = {}
         self.last_zk_host_stat_write: float = 0
         self._replication_manager = replication_manager
@@ -343,6 +345,9 @@ class Pgconsul:
             logging.debug(format_db_state_for_log(db_state))
 
         zk_state = self._snapshot_zookeeper_state(role, db_state)
+        if role != 'replica' or zk_state is None or not zk_state.alive:
+            self._primary_healthcheck_host = None
+            self._primary_unreachable_since = None
         if zk_state is None:
             self.finish_iteration(timer)
             return
@@ -677,10 +682,8 @@ class Pgconsul:
             self.zk.delete_host_op(hostname)
 
     def start_pooler(self):
-        start_pooler = self.config.start_pooler
-        _, pooler_service_running = self.db.pgpooler('status')
-        if not pooler_service_running and start_pooler:
-            self.db.pgpooler('start')
+        if self.config.start_pooler:
+            self.db.ensure_pooler_started()
 
     def get_replics_info(self, zk_state: ZkState) -> ReplicaInfos | None:
         stream_from = self.config.stream_from
@@ -707,6 +710,9 @@ class Pgconsul:
 
         logging.debug('ACTION. Replica is returning. So we resume WAL replay to {}'.format(holder))
         self.db.ensure_replaying_wal()
+
+        if self.db.replayed_past_fork(zk_state.timeline):
+            return self._return_to_cluster(holder, 'replica', force_rewind=True)
 
         if not self._check_archive_recovery(holder, limit) and not self._wait_for_streaming(holder, limit):
             # Wal receiver is not running and
@@ -817,9 +823,8 @@ class Pgconsul:
                         stream_from,
                     )
         self.start_pooler()
-        if self.config.primary_switch_disable_archive_restore:
-            if zk_state.switchover_state is None:
-                self.db.ensure_restoring_wal()
+        if zk_state.switchover_state is None:
+            self.db.ensure_restoring_wal()
         self._reset_simple_primary_switch_try()
         self._slot_manager.handle_slots()
 
@@ -967,6 +972,8 @@ class Pgconsul:
             logging.error("HA replica shouldn't exist inside a single node cluster")
             return None
 
+        self._check_primary_ro_health(holder or db_state.primary_fqdn)
+
         replics_info = zk_state.replics_info
         streaming = False
         for i in replics_info or []:
@@ -999,9 +1006,8 @@ class Pgconsul:
         logging.debug('ACTION. Ensuring WAL replaying from {}'.format(holder))
         self.db.ensure_replaying_wal()
 
-        if self.config.primary_switch_disable_archive_restore:
-            if zk_state.switchover_state is None:
-                self.db.ensure_restoring_wal()
+        if zk_state.switchover_state is None:
+            self.db.ensure_restoring_wal()
 
         if not streaming:
             logging.warning('Seems that we are not really streaming WAL from %s.', holder)
@@ -1283,6 +1289,12 @@ class Pgconsul:
         Generate recovery.conf and start PostgreSQL.
         """
         logging.info('Converting role to replica of %s.', new_primary)
+        # pg_rewind copies the promoted primary's postgresql.auto.conf.
+        if not self.db.reset_wal_sources_stopped():
+            logging.error('Could not reset WAL source settings after rewind. Will retry.')
+            self._reset_simple_primary_switch_try()
+            return None
+
         if self.db.recovery_conf('create', new_primary) != 0:
             logging.error('Could not generate recovery.conf. Will retry.')
             self._reset_simple_primary_switch_try()
@@ -1332,7 +1344,7 @@ class Pgconsul:
             # And acquire lock (then new_primary will create replication slot)
             self.zk.acquire_lock(os.path.join(self.zk.HOST_REPLICATION_SOURCES, source), read_lock=True)
 
-    def _return_to_cluster(self, new_primary, role, is_dead=False, skip_check=False):
+    def _return_to_cluster(self, new_primary, role, is_dead=False, skip_check=False, force_rewind=False):
         """
         Return to cluster (try stupid method, if it fails we try rewind)
         """
@@ -1370,10 +1382,10 @@ class Pgconsul:
         #
         last_op = self.zk.noexcept_get('%s/%s/op' % (self.zk.MEMBERS_PATH, helpers.get_hostname()))
         tried = self._is_simple_primary_switch_tried()
-        if role == 'primary' or helpers.is_op_destructive(last_op) or tried:
+        if force_rewind or role == 'primary' or helpers.is_op_destructive(last_op) or tried:
             logging.info('Could not do a simple primary switch')
-            logging.debug('Possible reasons: Role: %s, Last op is destructive: %s, Simple primary switch tried: %s',
-                role, helpers.is_op_destructive(last_op), tried
+            logging.debug('Role: %s, Last op is destructive: %s, Simple primary switch tried: %s, Force rewind: %s',
+                role, helpers.is_op_destructive(last_op), tried, force_rewind
             )
         else:
             logging.info('Trying to do a simple primary switch: {}'.format(new_primary))
@@ -1510,6 +1522,19 @@ class Pgconsul:
             return False
         return True
 
+    def _check_primary_ro_health(self, primary: str | None) -> None:
+        if primary != self._primary_healthcheck_host:
+            self._primary_healthcheck_host = primary
+            self._primary_unreachable_since = None
+        if primary is None:
+            return
+        unreachable = self.db.is_host_unreachable(primary, check_primary=False)
+        if unreachable:
+            if self._primary_unreachable_since is None:
+                self._primary_unreachable_since = time.monotonic()
+        else:
+            self._primary_unreachable_since = None
+
     def _can_do_failover(self, switchover_in_progress=False):
         autofailover = self.config.autofailover
 
@@ -1523,10 +1548,18 @@ class Pgconsul:
         if not self._check_last_failover_timeout():
             return False
 
-        if not self.db.is_host_unreachable(check_primary=False):
-            logging.warning(
-                'According to ZK primary has died but it is still accessible through libpq. Not doing anything.'
-            )
+        if self._primary_healthcheck_host != self.db.get_primary_fqdn():
+            logging.info('Primary changed since the last RO health check; waiting for a fresh observation.')
+            self._primary_unreachable_since = None
+            return False
+
+        if self._primary_unreachable_since is None:
+            logging.info('Primary is reachable according to the RO health check; skipping failover.')
+            return False
+
+        unreachable_for = time.monotonic() - self._primary_unreachable_since
+        logging.info('Primary RO health check has been red for %.1f of %.1f seconds.', unreachable_for, self.config.primary_unavailability_timeout)
+        if unreachable_for <= self.config.primary_unavailability_timeout:
             return False
 
         if not self._check_primary_unavailability_timeout():
@@ -1554,6 +1587,8 @@ class Pgconsul:
         if sleep_before_disable_walreceiver:
             logging.debug('Sleep for test purposes before disabling walreceiver: %s', sleep_before_disable_walreceiver)
             time.sleep(sleep_before_disable_walreceiver)
+
+        self.db.stop_restoring_wal()
 
         disable_timeout = self.config.walreceiver_disable_timeout
         if not self.db.disable_wal_receiver(disable_timeout):
