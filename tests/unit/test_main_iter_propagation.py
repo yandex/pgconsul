@@ -65,6 +65,8 @@ def _make_instance():
         election_loser_timeout=0,
     )
     inst._master_lost_ts = None
+    inst._primary_healthcheck_host = None
+    inst._primary_unreachable_since = None
     inst._is_single_node = False
     inst._slot_manager = MagicMock()
     inst._replication_manager = MagicMock()
