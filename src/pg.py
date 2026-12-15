@@ -963,7 +963,9 @@ class Postgres(object):
         return self._alter_system_set_param('restore_command', self.DISABLED_RESTORE_COMMAND)
 
     def reset_wal_sources_stopped(self):
-        return self._alter_system_stopped('restore_command', None) and self._alter_system_stopped('primary_conninfo', None)
+        return (self._alter_system_stopped('restore_command', None)
+                and self._alter_system_stopped('primary_conninfo', None)
+                and self._alter_system_stopped('primary_slot_name', None))
 
     def resume_restoring_wal(self):
         return self._alter_system_set_param('restore_command', reset=True)
