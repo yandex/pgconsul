@@ -21,7 +21,7 @@ if str(_ROOT) not in sys.path:
 
 for _mod_name in (
     'psycopg2', 'psycopg2.extensions', 'psycopg2.sql',
-    'kazoo', 'kazoo.client',
+    'kazoo', 'kazoo.client', 'kazoo.hosts',
     'kazoo.handlers',
     'kazoo.recipe', 'kazoo.recipe.lock', 'kazoo.security',
     'lockfile', 'lockfile.pidlockfile', 'daemon', 'yaml',

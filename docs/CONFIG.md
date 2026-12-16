@@ -47,6 +47,10 @@ zk_hosts = zk02d.some.net:2181,zk02e.some.net:2181,zk02g.some.net:2181
 # Zookeeper session timeout
 zk_session_timeout = 10
 
+# Optional timeout for trying each Zookeeper host at CLI startup. Defaults to
+# zk_session_timeout divided by the number of configured hosts.
+# zk_cli_connect_timeout = 3.33
+
 # Path to the directory with executable files from the PG delivery kit (pg_rewind, pg_controldata, pg_ctl)
 bin_path = /usr/lib/postgresql/9.6/bin
 

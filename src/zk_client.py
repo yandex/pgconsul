@@ -131,6 +131,7 @@ class ZkClientConfig:
     key: str | None = None
     ca: str | None = None
     verify_certs: bool = True
+    connection_retry_max_tries: int = 3
 
 
 class ZkClient(object):
@@ -242,7 +243,7 @@ class ZkClient(object):
 
     def _create_kazoo_client(self):
         conn_retry_options = {
-            'max_tries': 3,
+            'max_tries': self.config.connection_retry_max_tries,
             'delay': 0.5,
             'backoff': 1.5,
             'max_jitter': 0.9,
@@ -437,7 +438,7 @@ class ZkClient(object):
         return LockHandle(self._client.ReadLock(path, identifier))
 
 
-def create_zk_client(config: RawConfigParser, path_prefix=None) -> ZkClient:
+def create_zk_client(config: RawConfigParser, path_prefix=None, hosts=None, timeout=None, connection_retry_max_tries=3) -> ZkClient:
     """Factory: create ZkClient from config object."""
     zk_auth = config.getboolean('global', 'zk_auth')
     zk_ssl = config.getboolean('global', 'zk_ssl')
@@ -463,10 +464,14 @@ def create_zk_client(config: RawConfigParser, path_prefix=None) -> ZkClient:
     if path_prefix is None:
         from . import helpers
         path_prefix = helpers.get_lockpath_prefix()
+    if hosts is None:
+        hosts = config.get('global', 'zk_hosts')
+    if timeout is None:
+        timeout = config.getfloat('global', 'zk_session_timeout')
 
     zk_config = ZkClientConfig(
-        hosts=config.get('global', 'zk_hosts'),
-        timeout=config.getfloat('global', 'zk_session_timeout'),
+        hosts=hosts,
+        timeout=timeout,
         connect_max_delay=config.getfloat('global', 'zk_connect_max_delay'),
         max_delay_on_reinit=config.getint('global', 'max_delay_on_zk_reinit'),
         path_prefix=path_prefix,
@@ -478,6 +483,7 @@ def create_zk_client(config: RawConfigParser, path_prefix=None) -> ZkClient:
         key=key,
         ca=ca,
         verify_certs=config.getboolean('global', 'verify_certs'),
+        connection_retry_max_tries=connection_retry_max_tries,
     )
 
     return ZkClient(config=zk_config)

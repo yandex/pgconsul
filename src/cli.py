@@ -11,12 +11,16 @@ import yaml
 import socket
 import sys
 import logging
+import random
 from contextlib import closing
+
+from kazoo.hosts import collect_hosts
 
 from . import read_config, init_logging
 from .command_manager import create_command_manager
 from .pg import create_postgres
 from .zk import create_zk, Zookeeper, ZookeeperException
+from .zk_client import create_zk_client
 from . import helpers
 from . import utils
 from .types import ReplicaInfos
@@ -48,6 +52,8 @@ def entry():
     )
     init_logging(conf, is_foreground=True)
     try:
+        if opts.command is not None:
+            select_zk_host(conf)
         opts.action(opts, conf)
     except (KeyboardInterrupt, EOFError):
         logging.error('abort')
@@ -62,6 +68,32 @@ def entry():
 
 def _create_cli_zk(config):
     return create_zk(config=config, lock_contender_name=helpers.get_cli_lock_contender_name())
+
+
+def select_zk_host(conf):
+    """Choose a reachable ZooKeeper host for this CLI invocation."""
+    hosts, chroot = collect_hosts(conf.get('global', 'zk_hosts'))
+    if not hosts:
+        raise RuntimeError('No ZooKeeper hosts configured')
+    random.shuffle(hosts)
+    timeout = conf.getfloat('global', 'zk_cli_connect_timeout', fallback=conf.getfloat('global', 'zk_session_timeout') / len(hosts))
+    if timeout <= 0:
+        raise ValueError('zk_cli_connect_timeout must be positive')
+
+    for host, port in hosts:
+        endpoint = f'[{host}]:{port}{chroot or ""}' if ':' in host else f'{host}:{port}{chroot or ""}'
+        client = create_zk_client(conf, path_prefix='', hosts=endpoint, timeout=timeout, connection_retry_max_tries=0)
+        try:
+            if client.init():
+                conf.set('global', 'zk_hosts', endpoint)
+                logging.info('Selected ZooKeeper host for CLI: %s', endpoint)
+                return
+        except Exception as exc:
+            logging.warning('Cannot connect to ZooKeeper host %s: %s', endpoint, exc)
+        finally:
+            client.close()
+
+    raise RuntimeError('Could not connect to any ZooKeeper host')
 
 
 def maintenance_enabled(zk: Zookeeper):
@@ -401,6 +433,7 @@ def parse_args():
     arg.set_defaults(action=lambda *_: arg.print_help())
 
     subarg = arg.add_subparsers(
+        dest='command',
         help='possible actions', title='subcommands', description='for more info, see <subcommand> -h'
     )
 
