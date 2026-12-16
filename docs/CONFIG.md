@@ -110,9 +110,6 @@ overload_sessions_ratio = 75
 weekday_change_hours = 10-22
 weekend_change_hours = 0-0
 
-# Number of checks after which the old primary becomes a replica of the new primary.
-primary_switch_checks = 3
-
 # Delay in seconds before removing a replica from quorum after it loses the quorum lock in ZooKeeper.
 # Values: 0 (immediate removal, default), 1-120 (delayed removal).
 # Recommended: 30-60 seconds for protection against transient network issues.
@@ -126,16 +123,13 @@ failover_checks = 3
 # Whether to start connection pooler on the replica if no anomalies are detected.
 start_pooler = yes
 
-# Number of checks after which the replica will change the primary (replication source).
-primary_switch_checks = 5
-
 # Interval (sec) during which new failover attempts are not allowed. The counter is started after the last failover.
 min_failover_timeout = 3600
 
 # Allow a failover if a cluster has no synchronous replicas.
 allow_potential_data_loss = no
 
-# Cluster instance recovery timeout. Once the set threshold is reached, pg_rewind is started.
+# Seconds without WAL replay or startup progress before considering rewind or a replica rebuild.
 recovery_timeout = 60
 
 # Number of primary availability check retries via the PG protocol before a failover is run.

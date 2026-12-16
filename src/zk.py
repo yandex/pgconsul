@@ -43,7 +43,6 @@ class Zookeeper(object):
 
     PRIMARY_LOCK_PATH = 'leader'
     LAST_PRIMARY_PATH = 'last_leader'
-    PRIMARY_SWITCH_LOCK_PATH = 'remaster'
 
     QUORUM_PATH = 'quorum'
     QUORUM_MEMBER_LOCK_PATH = f'{QUORUM_PATH}/members/%s'
@@ -79,7 +78,6 @@ class Zookeeper(object):
     ELECTION_VOTE_PATH = 'election_vote/%s'
 
     MEMBERS_PATH = 'all_hosts'
-    SIMPLE_PRIMARY_SWITCH_TRY_PATH = f'{MEMBERS_PATH}/%s/tried_remaster'
     HOST_PRIO_PATH = f'{MEMBERS_PATH}/%s/prio'
     HOST_OP_PATH = f'{MEMBERS_PATH}/%s/op'
     HOST_REPLICS_INFO_PATH = f'{MEMBERS_PATH}/%s/replics_info'
@@ -480,9 +478,6 @@ class Zookeeper(object):
 
     def _get_host_prio_path(self, hostname=None):
         return helpers.get_host_path(self.HOST_PRIO_PATH, hostname)
-
-    def _get_simple_primary_switch_try_path(self, hostname=None):
-        return helpers.get_host_path(self.SIMPLE_PRIMARY_SWITCH_TRY_PATH, hostname)
 
     def _get_ssn_value_path(self, hostname=None):
         return helpers.get_host_path(self.SSN_VALUE_PATH, hostname)
@@ -954,21 +949,6 @@ class Zookeeper(object):
             return is_single
         else:
             return self.is_single_node()
-
-    # === Simple primary switch tracking ===
-
-    def get_simple_primary_switch_tried(self, hostname=None) -> bool:
-        """Return True if simple primary switch was already tried for hostname."""
-        return self.noexcept_get(self._get_simple_primary_switch_try_path(hostname)) == 'yes'
-
-    def set_simple_primary_switch_tried(self, hostname=None) -> None:
-        """Mark simple primary switch as tried for hostname."""
-        self.noexcept_write(self._get_simple_primary_switch_try_path(hostname), 'yes', need_lock=False)
-
-    def reset_simple_primary_switch_tried(self, hostname=None) -> None:
-        """Reset simple primary switch flag for hostname."""
-        if self.noexcept_get(self._get_simple_primary_switch_try_path(hostname)) != 'no':
-            self.noexcept_write(self._get_simple_primary_switch_try_path(hostname), 'no', need_lock=False)
 
     # === Stream-source replica info ===
 

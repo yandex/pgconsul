@@ -11,7 +11,7 @@ from tests.unit.state_samples import DB_DEFAULTS
 from tests.unit.state_fixtures import state_cluster, state_consul  # noqa: F401
 
 
-DEFAULTS = {'pid': 0, 'status': '', 'slot_name': '', 'last_msg_receipt_time_msec': 0, 'conninfo': ''}
+DEFAULTS = {'pid': 0, 'status': '', 'slot_name': '', 'last_msg_receipt_time_msec': 0, 'conninfo': '', 'sender_host': None}
 
 
 @pytest.mark.parametrize('payload', [
@@ -72,12 +72,12 @@ def test_zk_receiver_read_and_explicit_write(state_cluster, payload, expected):
 
 
 @pytest.mark.parametrize('payload', [None, {}, {'status': None}])
-def test_host_stat_skips_absent_receiver_but_publishes_partial_record(state_consul, state_cluster, payload):
+def test_host_stat_replaces_stale_streaming_receiver(state_consul, state_cluster, payload):
     path = 'all_hosts/me/wal_receiver'
     previous = {'status': 'streaming', 'pid': 123}
     state_cluster.records[path] = json.dumps(previous)
     state_consul.write_host_stat('me', DbState.from_dict({'wal_receiver': payload}))
-    assert json.loads(state_cluster.records[path]) == (previous if payload is None else payload)
+    assert json.loads(state_cluster.records[path]) == payload
 
 
 @pytest.mark.parametrize('last_write', [0, 95])
@@ -114,19 +114,13 @@ def test_cascade_distinguishes_receiver_presence_from_source_streaming(state_con
         'all_hosts/upstream/replics_info': '[{"application_name":"me","state":"streaming"}]',
         'all_hosts/upstream/wal_receiver': json.dumps(source_payload),
     })
-    # The external DB remains in recovery after its upstream is reconfigured.
-    state_consul.db.get_role.return_value = 'replica'
+    state_consul.db.get_configured_primary_fqdn.return_value = 'old'
+    state_consul.db.repoint_replica_to.return_value = True
     state_consul.non_ha_replica_iter(
-        DbState.from_dict({'wal_receiver': local_payload}), ZkState(alive=True, lock_holder='primary', replics_info=[]),
+        DbState.from_dict({'role': 'replica', 'wal_receiver': local_payload}), ZkState(alive=True, lock_holder='primary', replics_info=[]),
     )
-    switches_upstream = not local_payload and source_payload == {'status': 'streaming'}
-    assert cluster.holders.get('replication_sources/upstream', []) == (['me'] if local_payload or switches_upstream else [])
-    assert cluster.holders['quorum/members/me'] == (['me'] if local_payload else [])
-    if local_payload or switches_upstream:
-        assert cluster.holders['replication_sources/old'] == []
-    if switches_upstream:
-        state_consul.db.recovery_conf.assert_called_with('create', 'upstream')
-        state_consul.db.reload.assert_called()
-        state_consul.db.ensure_replaying_wal.assert_called()
-    else:
-        state_consul.db.recovery_conf.assert_not_called()
+    selected = 'upstream' if source_payload == {'status': 'streaming'} else 'primary'
+    state_consul.db.repoint_replica_to.assert_called_once_with(selected)
+    assert cluster.holders[f'replication_sources/{selected}'] == ['me']
+    assert cluster.holders['replication_sources/old'] == []
+    assert cluster.holders['quorum/members/me'] == ['me']
