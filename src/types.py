@@ -108,6 +108,7 @@ class WalReceiverInfo(SparseRecord):
     slot_name: str = ''
     last_msg_receipt_time_msec: int = 0
     conninfo: str = ''
+    sender_host: str | None = None
 
 
 @dataclass

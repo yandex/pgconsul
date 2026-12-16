@@ -21,6 +21,7 @@ from tests.unit.state_samples import DB_DEFAULTS, LEGACY_REPLICA_ROW
 def postgres(tmp_path, monkeypatch):
     """Real PostgreSQL adapter with responses supplied at the SQL/command boundary."""
     server = SimpleNamespace(available=True, role='primary', pgdata='/data', checksums=1, wal_log_hints='off', disconnect_after=None, connection_states=[])
+    server.recovery_point = None
     commands = MagicMock()
     commands.list_clusters.return_value = []
     commands.get_pooler_status.return_value = 0
@@ -39,9 +40,11 @@ def postgres(tmp_path, monkeypatch):
         if not server.available:
             raise psycopg2.OperationalError('database unavailable')
         connection = MagicMock()
+        connection.poll.return_value = psycopg2.extensions.POLL_OK
 
         def cursor():
             result = MagicMock()
+            result.connection = connection
 
             def execute(query, *args, **kwargs):
                 if not server.available:
@@ -56,9 +59,13 @@ def postgres(tmp_path, monkeypatch):
                     'show max_connections': [(100,)],
                     'show primary_conninfo': [('host=leader',)],
                     'show archive_mode': [('on',)],
+                    'identify_system': [('cluster', 3, '2/200', None)],
+                    'timeline_history 3': [('00000003.history', b'1\t1/FFFFFF00\tfirst promotion\n2\t2/100\tsecond promotion\n')],
                     "select * from pg_extension where extname = 'lwaldump'": [],
                 }
-                if 'from pg_stat_replication' in sql or 'from pg_stat_wal_receiver' in sql:
+                if 'from pg_catalog.pg_control_recovery()' in sql:
+                    response = [server.recovery_point] if server.recovery_point else []
+                elif 'from pg_stat_replication' in sql or 'from pg_stat_wal_receiver' in sql:
                     response = []
                 else:
                     assert sql in rows, f'Unexpected SQL: {query}'
@@ -98,7 +105,12 @@ def zookeeper(zk_transport):
     client = zk_transport
     client.lock_version.return_value = None
     client.get.side_effect = data.get
-    client.write.side_effect = lambda path, value, **kwargs: data.__setitem__(path, value)
+
+    def write(path, value, **kwargs):
+        data[path] = value
+        return True
+
+    client.write.side_effect = write
     client.ensure_path.return_value = True
     client.exists.side_effect = lambda path: path in data
     client.get_children.return_value = []
@@ -116,6 +128,21 @@ def consul(postgres, zookeeper, tmp_path, monkeypatch):
         quorum_commit=False, use_lwaldump=False, stream_from=None, iteration_timeout=0,
     )
     return Pgconsul(config, postgres.db, zookeeper[0], MagicMock(), MagicMock(), MagicMock(), MagicMock())
+
+
+@pytest.mark.parametrize('recovery_point, expected', [
+    (None, False),
+    ((1, '1/FFFFFF00'), False),
+    ((1, '2/1'), True),
+    ((2, '2/FF'), False),
+    ((2, '2/100'), False),
+    ((2, '2/101'), True),
+    ((3, '2/101'), False),
+])
+def test_replayed_past_fork(postgres, recovery_point, expected):
+    postgres.role = 'replica'
+    postgres.recovery_point = recovery_point
+    assert postgres.db.replayed_past_fork('source') is expected
 
 
 @pytest.mark.parametrize('replacement', [None, 'null', '{}', '{"timeline":"bad"}'])
@@ -285,7 +312,7 @@ def test_host_stat_does_not_turn_unknown_replicas_into_empty_publication(legacy,
     data[receiver_path] = '{"status":"streaming"}'
     consul.write_host_stat('host1', DbState.from_dict({**legacy, 'wal_receiver': None}))
     assert json.loads(data[replicas_path]) == ([] if publish else [{'application_name': 'existing'}])
-    assert json.loads(data[receiver_path]) == {'status': 'streaming'}
+    assert json.loads(data[receiver_path]) is None
 
 
 @pytest.mark.parametrize('legacy, publish, ssn', [
