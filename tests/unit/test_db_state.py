@@ -338,7 +338,7 @@ def test_legacy_cache_status_and_real_cli_serializers(tmp_path, capsys, monkeypa
         assert result['replication_state'] == ['async', None]
         assert result['replics_info'] is None
         assert result['lock_version'] == '42'
-        assert result['timeline'] == 9
+        assert result['timeline'] == {'zk': 9, 'db': None}
         (tmp_path / '.pgconsul_db_state.cache').write_text('invalid cache')
         cli.show_info(SimpleNamespace(short=True, json=as_json), conf)
         output = capsys.readouterr().out
@@ -416,7 +416,7 @@ def test_diagnostic_strings_from_zk_reach_status_and_cli_without_rewriting_recor
             cli.show_info(SimpleNamespace(short=False, json=as_json), conf)
             output = capsys.readouterr().out
             result = json.loads(output) if as_json else yaml.unsafe_load(output)
-            expected = {k: tuple(v) for k, v in expected_ssn.items()} if not as_json else expected_ssn
+            expected = {host: {'value': value, 'last_update': cli._info_timestamp(ts)} for host, (value, ts) in expected_ssn.items()}
             assert result['last_leader'] == leader
             assert result['synchronous_standby_names'] == expected
             assert result['replics_info'] == rows

@@ -13,6 +13,7 @@ import sys
 import logging
 import random
 from contextlib import closing
+from datetime import datetime, timezone
 
 from kazoo.hosts import collect_hosts
 
@@ -338,6 +339,14 @@ def reset_all(opts, conf):
         logging.debug("ZK structures are reset")
 
 
+def _info_timestamp(value, divisor=1):
+    try:
+        timestamp = float(value)
+    except (TypeError, ValueError):
+        return None
+    return [{'ts': value}, {'time': datetime.fromtimestamp(timestamp / divisor, timezone.utc).isoformat()}]
+
+
 def show_info(opts, conf):
     """
     Show cluster's information
@@ -369,8 +378,30 @@ def _show_info(opts, conf):
             'replics_info': _short_replica_infos(state.replics_info),
         }
 
+    if state.maintenance.status is not None:
+        zk_state[maintenance_path] = {'status': state.maintenance.status, 'since': _info_timestamp(state.maintenance.ts)}
+    for field in (last_failover_path, Zookeeper.LAST_SWITCHOVER_TIME_PATH):
+        zk_state[field] = _info_timestamp(zk_state[field])
+
     db_state = _get_db_state(conf)
-    return {**db_state, **zk_state}
+    info = {**db_state, **zk_state}
+    info['timeline'] = {'zk': state.timeline, 'db': db_state.get('timeline')}
+    for replica in info['replics_info'] or []:
+        for field, name, divisor in (('backend_start_ts', 'backend_start', 1), ('reply_time_ms', 'reply_time', 1000)):
+            if field in replica:
+                replica[name] = _info_timestamp(replica.pop(field), divisor)
+
+    receiver = info.get('wal_receiver')
+    if receiver is not None and 'last_msg_receipt_time_msec' in receiver:
+        receipt_ms = receiver.pop('last_msg_receipt_time_msec')
+        # The WAL receiver query reports an unknown receipt time as zero.
+        receiver['last_msg_receipt_time'] = [{'ts': receipt_ms}, {'time': None}] if receipt_ms == 0 else _info_timestamp(receipt_ms, 1000)
+
+    info['synchronous_standby_names'] = {
+        host: {'value': value, 'last_update': _info_timestamp(ts)}
+        for host, (value, ts) in info['synchronous_standby_names'].items()
+    }
+    return info
 
 
 def _get_db_state(conf):
