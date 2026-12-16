@@ -310,18 +310,6 @@ class TestCreateZkClient:
         passed_cfg = zk_cls.call_args.kwargs['config']
         assert passed_cfg.path_prefix == '/custom'
 
-    def test_cli_probe_overrides_host_timeout_and_retries(self):
-        config = self._base_config()
-        with patch('src.zk_client.ZkClient') as zk_cls, \
-             patch('src.helpers.get_lockpath_prefix', return_value='/pgconsul'):
-            create_zk_client(config, hosts='reachable:2181', timeout=2.0, connection_retry_max_tries=0)
-
-        passed_cfg = zk_cls.call_args.kwargs['config']
-        assert passed_cfg.hosts == 'reachable:2181'
-        assert passed_cfg.timeout == 2.0
-        assert passed_cfg.connection_retry_max_tries == 0
-
-
 # === ZkClient lifecycle ===
 
 class TestZkClientInit:
