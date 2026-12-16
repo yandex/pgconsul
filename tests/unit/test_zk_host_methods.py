@@ -8,7 +8,19 @@ write_host_wal_receiver, get_host_wal_receiver
 
 import json
 from unittest.mock import MagicMock, patch
+
+import pytest
+
+from src import helpers
 from src.types import ReplicaInfo, WalReceiverInfo
+from src.zk import Zookeeper, ZookeeperConfig, ZookeeperException
+from src.zk_client import ZkClient, ZkConnectionClosedError, ZkNoNodeError, ZkSessionExpiredError
+
+
+@pytest.fixture
+def host_ops():
+    client = MagicMock(spec=ZkClient)
+    return Zookeeper(client, ZookeeperConfig(False, 1.0, '/test/', 'host1')), client
 
 
 class TestZookeeperHostMethods:
@@ -19,26 +31,27 @@ class TestZookeeperHostMethods:
 
     # === get_host_op tests ===
 
-    def test_get_host_op_returns_value(self, zk):
-        """Test get_host_op returns value from noexcept_get."""
-        zk.noexcept_get = MagicMock(return_value='promoting')
-        result = zk.get_host_op('test-host')
-        assert result == 'promoting'
-        zk.noexcept_get.assert_called_once_with('all_hosts/test-host/op')
+    def test_get_host_op_returns_value(self, host_ops):
+        zk, client = host_ops
+        client.get.side_effect = {'all_hosts/test-host/op': 'promoting'}.get
+        assert zk.get_host_op('test-host') == 'promoting'
 
-    def test_get_host_op_default_hostname(self, zk):
-        """Test get_host_op uses current hostname when None."""
-        zk.noexcept_get = MagicMock(return_value='rewind')
-        with patch('src.zk.helpers.get_hostname', return_value='my-host'):
-            result = zk.get_host_op()
-            assert result == 'rewind'
-            zk.noexcept_get.assert_called_once_with('all_hosts/my-host/op')
+    def test_get_host_op_default_hostname(self, host_ops):
+        zk, client = host_ops
+        client.get.side_effect = {f'all_hosts/{helpers.get_hostname()}/op': 'rewind'}.get
+        assert zk.get_host_op() == 'rewind'
 
-    def test_get_host_op_returns_none_when_not_found(self, zk):
-        """Test get_host_op returns None when node doesn't exist."""
-        zk.noexcept_get = MagicMock(return_value=None)
-        result = zk.get_host_op('missing-host')
-        assert result is None
+    def test_get_host_op_returns_none_when_not_found(self, host_ops):
+        zk, client = host_ops
+        client.get.side_effect = ZkNoNodeError()
+        assert zk.get_host_op('missing-host') is None
+
+    @pytest.mark.parametrize('error', [ZkSessionExpiredError, ZkConnectionClosedError])
+    def test_get_host_op_propagates_read_failures(self, host_ops, error):
+        zk, client = host_ops
+        client.get.side_effect = error()
+        with pytest.raises(ZookeeperException):
+            zk.get_host_op('test-host')
 
     # === write_host_op tests ===
 

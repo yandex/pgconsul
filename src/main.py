@@ -4,7 +4,6 @@ Main module. Pgconsul class defined here.
 # encoding: utf-8
 
 import atexit
-import functools
 import logging
 import os
 import random
@@ -21,6 +20,7 @@ from .command_manager import CommandManager, create_command_manager
 from .failover_election import ElectionError, FailoverElection
 from .helpers import IterationTimer, get_hostname, register_sigterm_handler, should_run
 from .exceptions import PostgresConnectionError, PostgresConnectionTimeout
+from .host_recovery import HostRecovery, rewind_flag_is_set, rewind_flag_path
 from .pg import Postgres, create_postgres
 from .pg_conn_grace_period import PgConnGracePeriod
 from .replication_manager import ReplicationManager, create_replication_manager
@@ -49,17 +49,13 @@ class PgconsulConfig:
     switchover_rollback_timeout: float
     max_rewind_retries: int
     election_timeout: int
-    do_consecutive_primary_switch: bool
     max_allowed_switchover_lag_ms: int
     # [replica]
     allow_potential_data_loss: bool
     close_detached_after: float
     start_pooler: bool
     recovery_timeout: float
-    can_delayed: bool
     primary_switch_disable_archive_restore: bool
-    primary_switch_checks: int
-    primary_switch_restart: bool
     primary_unavailability_timeout: float
     walreceiver_disable_timeout: float
     min_failover_timeout: float
@@ -75,12 +71,6 @@ class PgconsulConfig:
     election_loser_timeout: int
     pg_conn_failure_grace_period: int = 10
     debug_wal_barrier_wait_file: str | None = None
-
-
-@dataclass
-class RecoveryChecks:
-    primary_switch: int = 0
-    rewind: int = 0
 
 
 class Pgconsul:
@@ -115,7 +105,8 @@ class Pgconsul:
 
         register_sigterm_handler()
 
-        self.checks = RecoveryChecks()
+        self._host_recovery = HostRecovery(db, zk, config)
+        self._switchover_stop_candidate: str | None = None
         self._is_single_node: bool | None = False
         self.notifier = sdnotify.Notifier()
         self._master_lost_ts: float|None = None
@@ -126,16 +117,6 @@ class Pgconsul:
         self._replication_manager = replication_manager
         self._slot_manager = slot_manager
         self._timings = timings
-
-    def _rewind_flag_path(self):
-        return os.path.join(self.config.working_dir, '.pgconsul_rewind_fail.flag')
-
-    def is_rewind_flag_set(self):
-        return os.path.exists(self._rewind_flag_path())
-
-    def set_rewind_flag(self):
-        with open(self._rewind_flag_path(), 'w') as fobj:
-            fobj.write(str(time.time()))
 
     def startup_checks(self):
         """
@@ -192,6 +173,7 @@ class Pgconsul:
         Stop iterations
         """
         logging.info('Stopping')
+        self.db.poll_rewind(wait=True)
         atexit._run_exitfuncs()
         os._exit(0)
 
@@ -323,8 +305,11 @@ class Pgconsul:
     def run_iteration(self, my_prio):
         logging.info('Start iteration on host: %s', helpers.get_hostname())
         timer = IterationTimer()
-        if self.is_rewind_flag_set():
-            logging.error('Rewind fail flag is set, releasing leader lock and skipping iteration. Remove %s to resume.', self._rewind_flag_path())
+        if rewind_flag_is_set(self.config.working_dir):
+            logging.warning(
+                'Rewind fail flag is set, releasing leader lock and skipping iteration. Remove %s to resume.',
+                rewind_flag_path(self.config.working_dir),
+            )
             self.zk.release_if_hold(self.zk.PRIMARY_LOCK_PATH)
             try:
                 zk_state = self.zk.get_state()
@@ -345,15 +330,39 @@ class Pgconsul:
             logging.debug(format_db_state_for_log(db_state))
 
         zk_state = self._snapshot_zookeeper_state(role, db_state)
-        if role != 'replica' or zk_state is None or not zk_state.alive:
+        if role != 'replica' or zk_state is None or not zk_state.alive or self.is_in_maintenance:
             self._primary_healthcheck_host = None
             self._primary_unreachable_since = None
         if zk_state is None:
             self.finish_iteration(timer)
             return
 
-        self._dispatch_iteration(role, db_state, zk_state, terminal_state)
-        self._complete_iteration(role, my_prio)
+        # A completed rewind must be accounted for even if maintenance has started.
+        rewind = self.db.poll_rewind()
+        if self.is_in_maintenance and rewind is None:
+            if not self.db.maintenance_pending():
+                self.zk.write_host_maintenance_enabled()
+            self.finish_iteration(timer)
+            return
+
+        if rewind is not None or self._dispatch_iteration(db_state, zk_state, terminal_state):
+            ha_replica = role == 'replica' and not self.config.stream_from and not zk_state.switchover_in_progress
+            streaming = None
+            if ha_replica and rewind is None:
+                # Leave the sync group before recovery can fail on a remote query.
+                streaming = self._host_recovery.streams_from(db_state, zk_state.lock_holder)
+                if not streaming:
+                    self._replication_manager.leave_sync_group()
+
+            ready = self._host_recovery.tick(zk_state, db_state, rewind=rewind, streaming=streaming)
+            if ready and (ha_replica or self.config.stream_from):
+                self.start_pooler()
+                if ha_replica:
+                    self._replication_manager.enter_sync_group(replica_infos=zk_state.replics_info)
+                self._slot_manager.handle_slots()
+
+        if rewind is None:
+            self._complete_iteration(role, my_prio)
         self.finish_iteration(timer)
 
     def _snapshot_postgres_state(self):
@@ -389,13 +398,12 @@ class Pgconsul:
             self._zk_alive_refresh(role, db_state, zk_state)
             if db_state.replication_state is not None:
                 self.zk.write_ssn_on_changes(db_state.replication_state.synchronous_standby_names)
-            if self.is_in_maintenance:
-                logging.warning('Cluster in maintenance mode')
-                self.zk.write_host_maintenance_enabled()
-                return None
         except ZookeeperException:
             logging.exception("Zookeeper exception while getting ZK state")
-            if role == 'primary' and not self.is_in_maintenance and not self._is_single_node:
+            if self._switchover_stop_candidate is not None:
+                # Resolving the lock here could reopen the pooler during shutdown.
+                self.zk.re_init()
+            elif role == 'primary' and not self.is_in_maintenance and not self._is_single_node:
                 logging.debug("Upper exception was for primary")
                 my_hostname = helpers.get_hostname()
                 self.resolve_zk_primary_lock(my_hostname)
@@ -408,20 +416,35 @@ class Pgconsul:
             return None
         return zk_state
 
-    def _dispatch_iteration(self, role, db_state, zk_state, terminal_state):
-        stream_from = self.config.stream_from
-        if role is None:
-            self.dead_iter(db_state, zk_state, is_in_terminal_state=terminal_state)
-        elif role == 'primary':
+    def _dispatch_iteration(self, db_state, zk_state, terminal_state) -> bool:
+        """Return whether recovery can use the current snapshots."""
+        stop = self.db.poll_postgresql_stop()
+        if stop == 'running':
+            return False
+        if self._switchover_stop_candidate is not None:
+            candidate = self._switchover_stop_candidate
+            self._switchover_stop_candidate = None
+            if stop == 0:
+                self._finish_primary_switchover(zk_state, candidate)
+            return False
+
+        if db_state.role is None:
+            if db_state.connection_timed_out and not self._pg_conn_grace.should_act(db_state.running):
+                return False
+            return self.dead_iter(db_state, zk_state, is_in_terminal_state=terminal_state)
+
+        # PostgreSQL is responding. Reap pg_start and log its exit code.
+        self.db.postgresql_start_pending()
+        if db_state.role == 'primary':
             if self._is_single_node:
                 self.single_node_primary_iter(db_state, zk_state)
             else:
                 self.primary_iter(db_state, zk_state)
-        elif role == 'replica':
-            if stream_from:
-                self.non_ha_replica_iter(db_state, zk_state)
-            else:
-                self.replica_iter(db_state, zk_state)
+            return False
+        if self.config.stream_from:
+            self.non_ha_replica_iter(db_state, zk_state)
+            return True
+        return self.replica_iter(db_state, zk_state)
 
     def _complete_iteration(self, role, my_prio):
         self.db.re_init()
@@ -447,8 +470,12 @@ class Pgconsul:
         if holder == my_hostname:
             self.zk.release_lock()
         elif holder is not None:
-            logging.warning('Lock in ZK is being held by %s. We should return to cluster here.', holder)
-            self._return_to_cluster(holder, 'primary')
+            self._stop_former_primary(holder)
+
+    def _stop_former_primary(self, holder: str) -> None:
+        logging.warning('Primary lock is held by %s. Stopping the former primary.', holder)
+        self.db.stop_archiving_wal()
+        self.db.request_postgresql_stop(self.config.recovery_timeout)
 
     def single_node_primary_iter(self, db_state: DbState, zk_state: ZkState):
         """
@@ -477,11 +504,10 @@ class Pgconsul:
         Iteration if local postgresql is primary
         """
         my_hostname = helpers.get_hostname()
+        # A failed marker read must not reach the lock acquisition in the exception handler.
+        last_op = self.zk.get_host_op(my_hostname)
         try:
             stream_from = self.config.stream_from
-            last_op = self.zk.get_host_op(my_hostname)
-            # If we were promoting or rewinding
-            # and failed we should not acquire lock
             if helpers.is_op_destructive(last_op):
                 logging.warning('Could not acquire lock due to destructive operation fail: %s', last_op)
                 return self.release_lock_and_return_to_cluster()
@@ -508,10 +534,10 @@ class Pgconsul:
                 return None
             self.zk.write_last_primary_availability_time()
 
-            self._reset_simple_primary_switch_try()
+            self._host_recovery.reset()
 
             # release replication source locks
-            self._acquire_replication_source_slot_lock(None)
+            self._host_recovery.acquire_replication_source_slot_lock(None)
 
             self._slot_manager.handle_slots()
 
@@ -618,8 +644,7 @@ class Pgconsul:
             self.zk.reconnect()
         elif holder != my_hostname:
             self.db.pgpooler('stop')
-            logging.warning('Lock in ZK is being held by %s. We should return to cluster here.', holder)
-            self._return_to_cluster(holder, 'primary')
+            self._stop_former_primary(holder)
 
     def handle_detached_replica(self):
         close_detached_replica_after = self.config.close_detached_after
@@ -665,70 +690,18 @@ class Pgconsul:
             if not self.zk.delete_host_ha(hostname):
                 logging.warning('Could not delete ha host in ZK.')
                 return False
-        if wal_receiver_info is not None:
-            if not self.zk.write_host_wal_receiver(wal_receiver_info, hostname):
-                logging.warning('Could not write host wal_receiver_info to ZK.')
-                return False
+        if not self.zk.write_host_wal_receiver(wal_receiver_info, hostname):
+            logging.warning('Could not write host wal_receiver_info to ZK.')
+            return False
         if replics_info is not None:
             if not self.zk.write_host_replics_info(replics_info, hostname):
                 logging.warning('Could not write host replics_info to ZK.')
                 return False
         self.last_zk_host_stat_write = time.time()
 
-    def remove_stale_operation(self, hostname):
-        last_op = self.zk.get_host_op(hostname)
-        if helpers.is_op_destructive(last_op):
-            logging.warning('Stale operation %s detected. Removing track from zk.', last_op)
-            self.zk.delete_host_op(hostname)
-
     def start_pooler(self):
         if self.config.start_pooler:
             self.db.ensure_pooler_started()
-
-    def get_replics_info(self, zk_state: ZkState) -> ReplicaInfos | None:
-        stream_from = self.config.stream_from
-        if stream_from:
-            return self.zk.get_stream_source_replics_info(stream_from)
-        return zk_state.replics_info
-
-    def change_primary(self, db_state: DbState, primary):
-        logging.warning(
-            'Seems that primary has been switched to %s '
-            'while we are streaming WAL from %s. '
-            'We should switch primary '
-            'here.',
-            primary,
-            db_state.require('primary_fqdn'),
-        )
-        return self._return_to_cluster(primary, 'replica')
-
-    def replica_return(self, db_state: DbState, zk_state: ZkState):
-        my_hostname = helpers.get_hostname()
-        self.write_host_stat(my_hostname, db_state)
-        holder = zk_state.lock_holder
-        limit = self.config.recovery_timeout
-
-        logging.debug('ACTION. Replica is returning. So we resume WAL replay to {}'.format(holder))
-        self.db.ensure_replaying_wal()
-
-        if self.db.replayed_past_fork(zk_state.timeline):
-            return self._return_to_cluster(holder, 'replica', force_rewind=True)
-
-        if not self._check_archive_recovery(holder, limit) and not self._wait_for_streaming(holder, limit):
-            # Wal receiver is not running and
-            # postgresql isn't in archive recovery
-            # We should try to restart
-            logging.warning('We should try switch primary to {} again'.format(holder))
-            return self._return_to_cluster(holder, 'replica', is_dead=False)
-
-    def _get_streaming_replica_from_replics_info(self, fqdn, replics_info: ReplicaInfos | None) -> ReplicaInfo | None:
-        if not replics_info:
-            return None
-        app_name = helpers.app_name_from_fqdn(fqdn)
-        for replica in replics_info:
-            if replica.require('application_name') == app_name and replica.require('state') == 'streaming':
-                return replica
-        return None
 
     def _get_streaming_replicas(self):
         replics_info = self.db.get_replics_info('primary')
@@ -737,96 +710,9 @@ class Pgconsul:
         return [fqdn for fqdn in all_hosts if helpers.app_name_from_fqdn(fqdn) in streaming_app_names]
 
     def non_ha_replica_iter(self, db_state: DbState, zk_state: ZkState):
-        logging.info('Current replica is non ha.')
         if not zk_state.alive:
             return None
-        my_hostname = helpers.get_hostname()
-        self.remove_stale_operation(my_hostname)
-        self.write_host_stat(my_hostname, db_state)
-        stream_from = self.config.stream_from
-        can_delayed = self.config.can_delayed
-        replics_info = self.get_replics_info(zk_state) or []
-        streaming = self._get_streaming_replica_from_replics_info(
-            my_hostname, replics_info
-        ) and bool(db_state.require('wal_receiver'))
-        streaming_from_primary = self._get_streaming_replica_from_replics_info(
-            my_hostname, zk_state.replics_info
-        ) and bool(db_state.require('wal_receiver'))
-        logging.info(
-            'Streaming: %s, streaming from primary: %s, wal_receiver: %s, replics_info: %s',
-            streaming,
-            streaming_from_primary,
-            db_state.require('wal_receiver'),
-            replics_info,
-        )
-        current_primary = zk_state.lock_holder
-
-        # in case we are streaming from primary and switchover is scheduled,
-        # we should temporary switch to the new primary to avoid rewinds
-        if streaming_from_primary and self._check_replica_switchover(db_state, zk_state):
-            return self._accept_switchover_non_ha(zk_state)
-        if streaming_from_primary and not streaming:
-            self._acquire_replication_source_slot_lock(current_primary)
-        if streaming:
-            self._acquire_replication_source_slot_lock(stream_from)
-        elif not can_delayed:
-            logging.warning('Seems that we are not really streaming WAL from %s.', stream_from)
-            self._replication_manager.leave_sync_group()
-            replication_source_is_dead = self.db.is_host_unreachable(primary=stream_from, check_primary=False)
-            replication_source_replica_info = self._get_streaming_replica_from_replics_info(
-                stream_from, zk_state.replics_info
-            )
-            wal_receiver_info = self.zk.get_host_wal_receiver(stream_from)
-            logging.debug('wal_receiver_info: {}'.format(wal_receiver_info))
-            replication_source_streams = bool(
-                wal_receiver_info and wal_receiver_info.status == 'streaming'
-            )
-            logging.debug('replication_source_replica_info: %s', replication_source_replica_info)
-
-            if replication_source_is_dead:
-                # Replication source is dead. We need to streaming from primary while it became alive and start streaming from primary.
-                if stream_from == current_primary or current_primary is None:
-                    logging.warning(
-                        'My replication source %s seems dead and it was primary. Waiting new primary appears in cluster or old became alive.',
-                        stream_from,
-                    )
-                elif not streaming_from_primary:
-                    logging.warning(
-                        'My replication source %s seems dead. Try to stream from primary %s',
-                        stream_from,
-                        current_primary,
-                    )
-                    return self._return_to_cluster(current_primary, 'replica', is_dead=False)
-                else:
-                    logging.warning(
-                        'My replication source %s seems dead. We are already streaming from primary %s. Waiting replication source became alive.',
-                        stream_from,
-                        current_primary,
-                    )
-            else:
-                # Replication source is alive. We need to wait while it starts streaming from primary and start streaming from it.
-                if replication_source_streams:
-                    logging.warning(
-                        'My replication source %s seems alive and streams, try to stream from it',
-                        stream_from,
-                    )
-                    return self._return_to_cluster(stream_from, 'replica', is_dead=False)
-                elif stream_from == current_primary:
-                    logging.warning(
-                        'My replication source %s seems alive and it is current primary, try to stream from it',
-                        stream_from,
-                    )
-                    return self._return_to_cluster(stream_from, 'replica', is_dead=False)
-                else:
-                    logging.warning(
-                        'My replication source %s seems alive. But it don\'t streaming. Waiting it starts streaming from primary.',
-                        stream_from,
-                    )
-        self.start_pooler()
-        if zk_state.switchover_state is None:
-            self.db.ensure_restoring_wal()
-        self._reset_simple_primary_switch_try()
-        self._slot_manager.handle_slots()
+        self.write_host_stat(helpers.get_hostname(), db_state)
 
     def _check_replica_switchover(self, db_state: DbState, zk_state: ZkState):
         """
@@ -861,19 +747,7 @@ class Pgconsul:
     def _accept_switchover(self, zk_state: ZkState):
         log_event('SWITCHOVER STARTED', level='warning')
 
-        # Wait for appropriate switchover state
-        switchover_state = zk_state.switchover_state
-
-        if switchover_state == 'scheduled' and \
-            not self.zk.get_current_lock_holder() and \
-            not self.config.autofailover:
-            logging.warning('Nobody holds the leader lock, but autofailover is disabled, falling back to failover')
-            return self._accept_failover(switchover_in_progress=True)
-
-        if switchover_state not in ('initiated', 'candidate_found'):
-            logging.warning('Switchover state is %s, will not proceed.', switchover_state)
-            return False
-
+        switchover_state = zk_state.switchover_phase
         switchover_candidate = zk_state.switchover_candidate
         if switchover_candidate is None:
             logging.warning('Waiting for primary to choose switchover candidate...')
@@ -882,9 +756,7 @@ class Pgconsul:
         logging.info('Switchover candidate is: %s', switchover_candidate)
         if switchover_candidate != helpers.get_hostname():
             logging.info('Current host is not the candidate, switching to the new primary')
-            if self.config.primary_switch_disable_archive_restore:
-                self.db.stop_restoring_wal()
-            return self._return_to_cluster(switchover_candidate, 'replica', is_dead=False, skip_check=True)
+            return False
 
         if switchover_state == 'initiated':
             side_replicas = zk_state.switchover_side_replicas
@@ -934,169 +806,76 @@ class Pgconsul:
         self._timings.stop('switchover')
         return True
 
-    def _accept_switchover_non_ha(self, zk_state: ZkState):
-        log_event('SWITCHOVER STARTED (non-HA)', level='warning')
-
-        # Wait for appropriate switchover state
-        switchover_state = zk_state.switchover_state
-
-        if switchover_state not in ('initiated', 'candidate_found'):
-            logging.warning('Switchover state is %s, will not proceed.', switchover_state)
-            return False
-
-        switchover_candidate = zk_state.switchover_candidate
-        if switchover_candidate is None:
-            logging.warning('Waiting for primary to choose switchover candidate...')
-            return False
-
-        logging.info('Current host is not-HA replica, temporarily switching to the new primary until switchover is complete')
-
-        if self.config.primary_switch_disable_archive_restore:
-            self.db.stop_restoring_wal()
-
-        return self._return_to_cluster(switchover_candidate, 'replica', is_dead=False, skip_check=True)
-
-    def replica_iter(self, db_state: DbState, zk_state: ZkState):
-        """
-        Iteration if local postgresql is replica
-        """
+    def replica_iter(self, db_state: DbState, zk_state: ZkState) -> bool:
+        """Handle elections before continuing with a replica's current snapshots."""
         if not zk_state.alive:
-            return None
+            return False
         my_hostname = helpers.get_hostname()
-        my_app_name = helpers.app_name_from_fqdn(my_hostname)
-        self.remove_stale_operation(my_hostname)
         holder = zk_state.lock_holder
         self.write_host_stat(my_hostname, db_state)
 
         if self._is_single_node:
             logging.error("HA replica shouldn't exist inside a single node cluster")
-            return None
+            return False
 
         self._check_primary_ro_health(holder or db_state.primary_fqdn)
 
-        replics_info = zk_state.replics_info
-        streaming = False
-        for i in replics_info or []:
-            if i.require('application_name') != my_app_name:
-                continue
-            if i.require('state') == 'streaming':
-                streaming = True
-
-        # Check and perform scheduled switchover if needed
-        if self._check_replica_switchover(db_state, zk_state):
-            self._replication_manager.enter_sync_group(replica_infos=replics_info)
-            return self._accept_switchover(zk_state)
-
-        # If there is no primary lock holder and it is not a switchover
-        # then we should consider current cluster state as failover.
+        # A scheduled switchover may be waiting for this replica to catch up.
+        if zk_state.switchover_in_progress:
+            if self._check_replica_switchover(db_state, zk_state):
+                self._replication_manager.enter_sync_group(replica_infos=zk_state.replics_info)
+                self._accept_switchover(zk_state)
+            return zk_state.switchover_candidate != my_hostname
         if holder is None:
             log_event('FAILOVER: Primary has died, starting failover procedure', level='error')
             logging.error('According to ZK primary has died. We should verify it and do failover if possible.')
             if self._master_lost_ts is None and zk_state.timeline is not None:
                 self._master_lost_ts = time.time()
-            return self._accept_failover()
+            # A scheduled switchover permits failover even when autofailover is disabled.
+            scheduled = zk_state.switchover_phase == 'scheduled' and self._check_replica_switchover(db_state, zk_state)
+            self._accept_failover(switchover_in_progress=scheduled)
+            return False
         self._master_lost_ts = None
+        return True
 
-        if holder != db_state.require('primary_fqdn') and holder != my_hostname:
-            self._replication_manager.leave_sync_group()
-            return self.change_primary(db_state, holder)
-
-        self._acquire_replication_source_slot_lock(holder)
-
-        logging.debug('ACTION. Ensuring WAL replaying from {}'.format(holder))
-        self.db.ensure_replaying_wal()
-
-        if zk_state.switchover_state is None:
-            self.db.ensure_restoring_wal()
-
-        if not streaming:
-            logging.warning('Seems that we are not really streaming WAL from %s.', holder)
-            self._replication_manager.leave_sync_group()
-
-            return self.replica_return(db_state, zk_state)
-
-        self.start_pooler()
-        self._reset_simple_primary_switch_try()
-
-        self._replication_manager.enter_sync_group(replica_infos=replics_info)
-        self._slot_manager.handle_slots()
-
-    def dead_iter(self, db_state: DbState, zk_state: ZkState, is_in_terminal_state):
+    def dead_iter(self, db_state: DbState, zk_state: ZkState, is_in_terminal_state) -> bool:
         """
         Iteration if local postgresql is dead
         """
         if not zk_state.alive or db_state.require('alive'):
-            return None
-
-        if db_state.connection_timed_out:
-            if not self._pg_conn_grace.should_act(db_state.running):
-                return None
+            return False
 
         self.db.pgpooler('stop')
-        if not is_in_terminal_state:
-            logging.warning('Waiting for PostgreSQL to finish starting or stopping.')
-            return None
+        if is_in_terminal_state and not self._is_single_node:
+            self._replication_manager.leave_sync_group()
+            self.zk.release_if_hold(self.zk.PRIMARY_LOCK_PATH)
+            zk_state.lock_holder = self.zk.get_current_lock_holder()
 
+        hostname = helpers.get_hostname()
+        if zk_state.lock_holder and zk_state.lock_holder != hostname:
+            return True
+
+        if not is_in_terminal_state or self.db.postgresql_start_pending():
+            return False
+        if helpers.is_op_destructive(self.zk.get_host_op(hostname)):
+            return False
         if self._is_single_node:
-            logging.info('ACTION. We are in single mode, starting Postgres')
-            return self.db.start_postgresql()
+            self.db.request_postgresql_start()
+            return False
 
-        self._replication_manager.leave_sync_group()
-        self.zk.release_if_hold(self.zk.PRIMARY_LOCK_PATH)
+        logging.error('No other PostgreSQL host holds the primary lock. Trying to start PostgreSQL.')
+        if self.db.role == 'primary':
+            last_tli = self.db.get_timeline()
+            if not last_tli:
+                logging.error('Could not read the timeline of the stopped primary.')
+                return False
+            if zk_state.timeline is not None and zk_state.timeline != last_tli:
+                logging.error('Former primary is on a different timeline from the cluster.')
+                return False
 
-        role = self.db.role  # it's previous role, before death
-        last_primary = None
-        if role == 'replica':
-            prev_state = self.db.get_prev_state()
-            if prev_state:
-                last_primary = prev_state.primary_fqdn
-
-        holder = self.zk.get_current_lock_holder()
-        if holder and holder != helpers.get_hostname():
-            last_op = self.zk.get_host_op(helpers.get_hostname())
-            if role == 'replica' and last_primary and holder == last_primary and not helpers.is_op_destructive(last_op):
-                if not is_in_terminal_state:
-                    logging.warning('Waiting for postgres to finish starting or stopping.')
-                    return None
-                self._acquire_replication_source_slot_lock(last_primary)
-                logging.info('Seems that primary has not changed but PostgreSQL is dead. Starting it.')
-                return self.db.start_postgresql()
-
-            #
-            # We can get here in two cases:
-            # We were primary and now we are dead.
-            # We were replica, primary has changed and now we are dead.
-            #
-            logging.warning(
-                'Seems that primary is %s and local PostgreSQL is dead. We should return to cluster here.', holder
-            )
-            return self._return_to_cluster(holder, role, is_dead=is_in_terminal_state)
-
-        else:
-            #
-            # The only case we get here is absence of primary (no one holds the
-            # lock) and our PostgreSQL is dead.
-            #
-            # TODO: BUG? should be acquire lock before starting PG ? replica may be promoting right now
-            logging.error('Seems that all hosts (including me) are dead. Trying to start PostgreSQL.')
-            if role == 'primary':
-                last_tli = self.db.get_timeline()
-                if not last_tli:
-                    logging.error('Seems we have an error. Not doing anything.')
-                    return None
-
-                zk_timeline = zk_state.timeline
-                if zk_timeline is not None and zk_timeline != last_tli:
-                    logging.error(
-                        'Seems that I was primary before but not the last one in the cluster. Not doing anything.'
-                    )
-                    return None
-            #
-            # Role was primary. We need to disable archive_command before
-            # starting postgres to prevent "wrong" last WAL in archive.
-            #
-            self.db.stop_archiving_wal_stopped()
-            return self.db.start_postgresql()
+        self.db.stop_archiving_wal_stopped()
+        self.db.request_postgresql_start()
+        return False
 
     def _drop_stale_switchover(self, db_state: DbState):
         if not self.zk.try_acquire_lock(self.zk.SWITCHOVER_LOCK_PATH):
@@ -1183,235 +962,6 @@ class Pgconsul:
                 self.zk.write_timeline(db_tli)
         logging.debug('Timeline verification succeeded')
         return True
-
-    def _reset_simple_primary_switch_try(self):
-        logging.debug('Resetting simple primary switch try')
-        self.checks.primary_switch = 0
-        self.zk.reset_simple_primary_switch_tried(get_hostname())
-
-    def _set_simple_primary_switch_try(self):
-        self.zk.set_simple_primary_switch_tried(get_hostname())
-
-    def _is_simple_primary_switch_tried(self):
-        return self.zk.get_simple_primary_switch_tried(get_hostname())
-
-    def _try_simple_primary_switch_with_lock(self, *args, **kwargs):
-        if not self.config.do_consecutive_primary_switch:
-            return self._simple_primary_switch(*args, **kwargs)
-        lock_holder = self.zk.get_current_lock_holder(self.zk.PRIMARY_SWITCH_LOCK_PATH)
-        if (
-            lock_holder is None and not self.zk.try_acquire_lock(self.zk.PRIMARY_SWITCH_LOCK_PATH)
-        ) or lock_holder != helpers.get_hostname():
-            return True
-        result = self._simple_primary_switch(*args, **kwargs)
-        self.zk.release_lock(self.zk.PRIMARY_SWITCH_LOCK_PATH)
-        return result
-
-    def _simple_primary_switch(self, limit, new_primary, is_dead):
-        primary_switch_checks = self.config.primary_switch_checks
-        need_restart = self.config.primary_switch_restart
-
-        logging.info('Starting simple primary switch to {}'.format(new_primary))
-        if self.checks.primary_switch >= primary_switch_checks:
-            self._set_simple_primary_switch_try()
-
-        if need_restart and not is_dead and self.stop_postgresql(timeout=limit) != 0:
-            logging.error('Could not stop PostgreSQL. Will retry.')
-            self._reset_simple_primary_switch_try()
-            return True
-
-        if self.db.recovery_conf('create', new_primary) != 0:
-            logging.error('Could not generate recovery.conf. Will retry.')
-            self._reset_simple_primary_switch_try()
-            return True
-
-        if not is_dead and not need_restart:
-            if not self.db.reload():
-                logging.error('Could not reload PostgreSQL. Skipping it.')
-            logging.debug('ACTION. Ensuring WAL replaying from {}'.format(new_primary))
-            self.db.ensure_replaying_wal()
-        else:
-            if self.db.start_postgresql() != 0:
-                logging.error('Could not start PostgreSQL. Skipping it.')
-
-        logging.debug('Waiting for recovery and archive recovery')
-        if self._wait_for_recovery(new_primary, limit):
-            self.db.ensure_replaying_wal()
-            if self._check_archive_recovery(new_primary, limit):            #
-                # We have reached consistent state but there is a small
-                # chance that we are not streaming changes from new primary
-                # with: "new timeline N forked off current database system
-                # timeline N-1 before current recovery point M".
-                # Checking it with the info from ZK.
-                #
-                if self._wait_for_streaming(new_primary, limit):
-                    #
-                    # The easy way succeeded.
-                    #
-                    logging.info('Simple switch primary to {} succeeded'.format(new_primary))
-                    self._reset_simple_primary_switch_try()
-                    return True
-                else:
-                    return False
-
-    def _rewind_from_source(self, is_postgresql_dead, limit, new_primary):
-        log_event('REWIND', detail='Starting pg_rewind from %s' % new_primary, level='warning')
-
-        # Trying to connect to a new_primary. If not succeeded - exiting
-        if not helpers.await_for(
-            lambda: not self.db.is_host_unreachable(new_primary, check_primary=False),
-            limit,
-            'source database alive and ready for rewind',
-        ):
-            return None
-
-        if not self.zk.write_host_op('rewind', helpers.get_hostname()):
-            logging.error('Unable to save destructive op state: rewind')
-            return None
-
-        self.db.pgpooler('stop')
-
-        if not is_postgresql_dead and self.stop_postgresql(timeout=limit) != 0:
-            logging.error('Could not stop PostgreSQL. Will retry.')
-            return None
-
-        self.checks.rewind += 1
-        if self.db.do_rewind(new_primary) != 0:
-            logging.error('Error while using pg_rewind. Will retry.')
-            return True
-
-        # Rewind has finished successfully so we can drop its operation node
-        self.zk.delete_host_op(helpers.get_hostname())
-        return self._attach_to_primary(new_primary, limit)
-
-    def _attach_to_primary(self, new_primary, limit):
-        """
-        Generate recovery.conf and start PostgreSQL.
-        """
-        logging.info('Converting role to replica of %s.', new_primary)
-        # pg_rewind copies the promoted primary's postgresql.auto.conf.
-        if not self.db.reset_wal_sources_stopped():
-            logging.error('Could not reset WAL source settings after rewind. Will retry.')
-            self._reset_simple_primary_switch_try()
-            return None
-
-        if self.db.recovery_conf('create', new_primary) != 0:
-            logging.error('Could not generate recovery.conf. Will retry.')
-            self._reset_simple_primary_switch_try()
-            return None
-
-        if self.db.start_postgresql() != 0:
-            logging.error('Could not start PostgreSQL. Skipping it.')
-
-        if not self._wait_for_recovery(new_primary, limit):
-            self._reset_simple_primary_switch_try()
-            return None
-
-        self.db.enable_wal_receiver_if_disabled()
-        if not self._wait_for_streaming(new_primary, limit):
-            self._reset_simple_primary_switch_try()
-            return None
-
-        logging.info('Seems, that returning to cluster succeeded. Unbelievable!')
-        self.db.checkpoint()
-        return True
-
-    def _get_db_state(self):
-        state = self.db.get_database_cluster_state()
-        if not state or state == '':
-            logging.error('Could not get info from controlfile about current cluster state.')
-            return None
-        logging.info('Database cluster state is: %s' % state)
-        return state
-
-    def _acquire_replication_source_slot_lock(self, source):
-        if not self.config.replication_slots_polling:
-            return
-        # We need to drop the slot in the old primary.
-        # But we don't know who the primary was (probably there are many of them).
-        # So, we need to release the lock on all hosts.
-        replication_sources = self.zk.get_children(self.zk.HOST_REPLICATION_SOURCES)
-        if replication_sources:
-            for host in replication_sources:
-                if source != host:
-                    self.zk.release_if_hold(os.path.join(self.zk.HOST_REPLICATION_SOURCES, host), read_lock=True)
-        else:
-            logging.warning(
-                'Could not get all hosts list from ZK.'
-                'Can not release old replication slot locks. We will skip it this time'
-            )
-        if source:
-            # And acquire lock (then new_primary will create replication slot)
-            self.zk.acquire_lock(os.path.join(self.zk.HOST_REPLICATION_SOURCES, source), read_lock=True)
-
-    def _return_to_cluster(self, new_primary, role, is_dead=False, skip_check=False, force_rewind=False):
-        """
-        Return to cluster (try stupid method, if it fails we try rewind)
-        """
-        logging.info('RETURN')
-        logging.info('Starting return to cluster. New primary: {}'.format(new_primary))
-
-        self.checks.primary_switch += 1
-        logging.debug("primary_switch checks is %d", self.checks.primary_switch)
-
-        self._acquire_replication_source_slot_lock(new_primary)
-        failover_state = self.zk.get_failover_state()
-        if failover_state is not None and failover_state not in ('finished', 'promoting', 'checkpointing') and not skip_check:
-            logging.info(
-                'We are not able to return to cluster since failover is still in progress - %s.', failover_state
-            )
-            return None
-
-        limit = self.config.recovery_timeout
-
-        #
-        # First we try to know if the cluster
-        # has been turned off correctly.
-        #
-        state = self._get_db_state()
-        if not state:
-            return None
-
-        #
-        # If we are alive replica, we should first try an easy way:
-        # stop PostgreSQL, regenerate recovery.conf, start PostgreSQL
-        # and wait for recovery to finish. If last fails within
-        # a reasonable time, we should go a way harder (see below).
-        # Simple primary switch will not work if we were promoting or
-        # rewinding and failed. So only hard way possible in this case.
-        #
-        last_op = self.zk.noexcept_get('%s/%s/op' % (self.zk.MEMBERS_PATH, helpers.get_hostname()))
-        tried = self._is_simple_primary_switch_tried()
-        if force_rewind or role == 'primary' or helpers.is_op_destructive(last_op) or tried:
-            logging.info('Could not do a simple primary switch')
-            logging.debug('Role: %s, Last op is destructive: %s, Simple primary switch tried: %s, Force rewind: %s',
-                role, helpers.is_op_destructive(last_op), tried, force_rewind
-            )
-        else:
-            logging.info('Trying to do a simple primary switch: {}'.format(new_primary))
-            result = self._try_simple_primary_switch_with_lock(limit, new_primary, is_dead)
-            if not result:
-                logging.error('ACTION-FAILED. Could not simple switch to primary: %s, attempts: %s',
-                    new_primary, self.checks.primary_switch)
-            self.db.checkpoint()
-            return None
-
-        #
-        # If our rewind attempts fail several times
-        # we should create special flag-file and stop postgresql.
-        #
-        max_rewind_retries = self.config.max_rewind_retries
-        if self.checks.rewind > max_rewind_retries:
-            self.db.pgpooler('stop')
-            self.stop_postgresql(timeout=limit)
-            self.set_rewind_flag()
-            log_event('RESETUP: Could not rewind %d times, setting rewind-failed flag' % max_rewind_retries, level='error')
-            return
-
-        #
-        # The hard way starts here.
-        #
-        return self._rewind_from_source(is_dead, limit, new_primary)
 
     def _promote(self):
         if not self.zk.write_failover_state('promoting'):
@@ -1722,111 +1272,6 @@ class Pgconsul:
             logging.warning('DB connection lost during failover.', exc_info=True)
             return False
 
-    def _wait_for_recovery(self, new_primary, limit=-1):
-        """
-        Stop until postgresql complete recovery.
-        With limit=-1 the loop here can be infinite.
-        """
-
-        def check_recovery_completion():
-            self._acquire_replication_source_slot_lock(new_primary)
-            is_db_alive, terminal_state = self.db.is_alive_and_in_terminal_state()
-            if not terminal_state:
-                logging.debug('PostgreSQL in nonterminal state.')
-                return None
-            if is_db_alive:
-                logging.debug('PostgreSQL has completed recovery.')
-                return True
-            if self.db.get_postgresql_status() != 0:
-                logging.error('PostgreSQL service seems to be dead. No recovery is possible in this case.')
-                return False
-            return None
-
-        return helpers.await_for_value(check_recovery_completion, limit, "PostgreSQL has completed recovery")
-
-    def _check_archive_recovery(self, new_primary, limit):
-        """
-        Returns True if postgresql is in recovery from archive
-        and False if it hasn't started recovery within `limit` seconds
-        """
-
-        def check_recovery_start():
-            if self._check_postgresql_streaming(new_primary):
-                logging.debug('PostgreSQL is already streaming from {}'.format(new_primary))
-                return True
-
-            # we can get here with another role or
-            # have role changed during this retrying cycle
-            role = self.db.get_role()
-            if role != 'replica':
-                logging.warning('PostgreSQL role changed during archive recovery check. Now it doesn\'t make sense')
-                self.db.pgpooler('stop')
-                return False
-
-            if self.db.is_replaying_wal(1):
-                logging.debug('PostgreSQL is in archive recovery')
-                return True
-            return None
-
-        return helpers.await_for_value(check_recovery_start, limit, 'PostgreSQL started archive recovery')
-
-    def _get_replics_info_from_zk(self, primary) -> ReplicaInfos | None:
-        if primary:
-            return self.zk.get_host_replics_info(primary)
-        else:
-            return self.zk.get_replics_info()
-
-    @staticmethod
-    def _is_caught_up(replica_infos: ReplicaInfos):
-        my_app_name = helpers.app_name_from_fqdn(helpers.get_hostname())
-        for replica in replica_infos:
-            if replica.require('application_name') == my_app_name and replica.require('state') == 'streaming':
-                return True
-        return False
-
-    def _check_postgresql_streaming(self, primary):
-        self._acquire_replication_source_slot_lock(primary)
-        is_db_alive, terminal_state = self.db.is_alive_and_in_terminal_state()
-        if not terminal_state:
-            logging.debug('PostgreSQL in nonterminal state.')
-            return None
-
-        if not is_db_alive:
-            logging.error('PostgreSQL is dead. Waiting for streaming is useless.')
-            return False
-
-        # we can get here with another role or
-        # have role changed during this retrying cycle
-        if self.db.get_role() != 'replica':
-            self.db.pgpooler('stop')
-            logging.warning("PostgreSQL is not a replica, so it can't be streaming.")
-            return False
-
-        try:
-            replica_infos = self._get_replics_info_from_zk(primary)
-        except ZookeeperException:
-            logging.error("Can't get replics_info from ZK. Won't wait for timeout.")
-            return False
-
-        # Best-Effort (ADR-0002 §3): self-healing — a DB loss returns None so
-        # the _wait_for_streaming loop retries on the next tick.
-        try:
-            if replica_infos is not None and (pgconsul._is_caught_up(replica_infos) and self.db.check_walreceiver()):
-                logging.debug('PostgreSQL has started streaming from {}'.format(primary))
-                return True
-        except PostgresConnectionError:
-            logging.warning('DB connection lost during streaming check', exc_info=True)
-
-        return None
-
-    def _wait_for_streaming(self, primary, limit=-1):
-        """
-        Stop until postgresql start streaming from primary.
-        With limit=-1 the loop here can be infinite.
-        """
-        check_streaming = functools.partial(self._check_postgresql_streaming, primary)
-        return helpers.await_for_value(check_streaming, limit, 'PostgreSQL started streaming from {}'.format(primary))
-
     def _check_primary_switchover(self, db_state: DbState, zk_state: ZkState):
         """
         Check if scheduled switchover is initiated.
@@ -1965,10 +1410,9 @@ class Pgconsul:
         # for back compatibility
         self.zk.write_failover_state('switchover_initiated')
 
-        # wait for candidate ready to proceed
         timeout = self.config.switchover_replica_turn_timeout
         if not helpers.await_for(
-            lambda: self.zk.get_switchover_state() == 'candidate_found',
+            lambda: self.zk.get_switchover_snapshot().switchover_phase == 'candidate_found',
             timeout, "switchover candidate found",
         ):
             return False
@@ -2006,9 +1450,19 @@ class Pgconsul:
         self.db.pgpooler('stop')
         logging.warning('Cluster was closed from user requests')
 
-        logging.warning('Stopping postgresql (nowait)')
-        if self.stop_postgresql(wait=False, force_async=False) != 0:
-            logging.error('unable to stop postgresql')
+        logging.warning('Requesting PostgreSQL shutdown before switchover')
+        if self.db.request_postgresql_stop():
+            self._switchover_stop_candidate = switchover_candidate
+        return False
+
+    def _finish_primary_switchover(self, zk_state: ZkState, candidate: str) -> bool:
+        # Release the leader lock only after the stop command has successfully sent the request.
+        if (
+            zk_state.lock_holder != helpers.get_hostname()
+            or zk_state.switchover_phase != 'candidate_found'
+            or zk_state.switchover_candidate != candidate
+        ):
+            logging.warning('Switchover changed while stopping PostgreSQL. Skipping handoff to %s', candidate)
             return False
 
         if self._debug_failure('primary_switchover_before_release'):
@@ -2022,12 +1476,6 @@ class Pgconsul:
 
         if self._debug_failure('primary_switchover_after_release'):
             return False
-
-        logging.warning('Stopping postgresql (wait for complete)')
-        if self.stop_postgresql(force_async=False) != 0:
-            if self.db.get_postgresql_status() == 0:
-                # pg is stopping, but still alive
-                logging.warning('unable to wait postgresql stopped')
 
         # Ensure that new primary will appear in time, and return to cluster.
         # Otherwise switchover will be rolled back on next iteration of master_iter.
@@ -2071,21 +1519,18 @@ class Pgconsul:
         the procedure.
         """
         if helpers.await_for(
-            lambda: self.zk.get_switchover_state() is None \
+            lambda: self.zk.get_switchover_snapshot().switchover_phase is None
                 and self.zk.get_current_lock_holder(self.zk.PRIMARY_LOCK_PATH) is not None,
             timeout, 'new primary finished switchover',
         ):
             primary = self.zk.get_current_lock_holder(self.zk.PRIMARY_LOCK_PATH)
             if primary is not None:
                 # From here switchover can be considered successful regardless of this host state
-                self.zk.delete_host_op()
-                self._set_simple_primary_switch_try()
-                self._rewind_from_source(is_postgresql_dead=True, limit=timeout, new_primary=primary)
+                self._host_recovery.rewind_after_handoff(primary, self.zk.get_timeline())
                 return True
-            logging.warning(f'SWITCHOVER_STATE_PATH ({self.zk.SWITCHOVER_STATE_PATH}) became None, but there is no one, who holds the leader lock.')
+            logging.warning('Switchover ended but the leader lock is no longer held')
         else:
-            logging.warning(f'SWITCHOVER_STATE_PATH ({self.zk.SWITCHOVER_STATE_PATH}) has value {self.zk.get_switchover_state()}'
-                             ', but expected to be None in timeout. Hope that the new master is doing well.')
+            logging.warning('Timed out waiting for the new primary to finish switchover')
         # acquiring lock means replica failed to promote, its switchover failure - should return False
         return not self.zk.try_acquire_lock(allow_queue=True, timeout=timeout)
 
@@ -2121,16 +1566,6 @@ class Pgconsul:
                 return True
         return False
 
-    def stop_postgresql(self, timeout=60, wait=True, force_async=True):
-        try:
-            if force_async:
-                self._replication_manager.change_replication_to_async(reset_sync_replication_in_zk=False)  # TODO : it can lead to data loss
-        except (PostgresConnectionError, ZookeeperException):
-            # Narrowed from except Exception: only expected DB/ZK errors are swallowed
-            # so that the stop proceeds. Unexpected errors propagate to run_iteration().
-            logging.exception('Could not disable synchronous replication.')
-        return self.db.stop_postgresql(timeout=timeout, wait=wait)
-
 
 def build_pgconsul_config(config: RawConfigParser) -> PgconsulConfig:
     """Parse INI sections for the orchestrator (ADR-0004)."""
@@ -2151,17 +1586,13 @@ def build_pgconsul_config(config: RawConfigParser) -> PgconsulConfig:
         switchover_rollback_timeout=config.getfloat('global', 'switchover_rollback_timeout'),
         max_rewind_retries=config.getint('global', 'max_rewind_retries'),
         election_timeout=config.getint('global', 'election_timeout'),
-        do_consecutive_primary_switch=config.getboolean('global', 'do_consecutive_primary_switch'),
         max_allowed_switchover_lag_ms=config.getint('global', 'max_allowed_switchover_lag_ms'),
         # [replica]
         allow_potential_data_loss=config.getboolean('replica', 'allow_potential_data_loss'),
         close_detached_after=config.getfloat('replica', 'close_detached_after'),
         start_pooler=config.getboolean('replica', 'start_pooler'),
         recovery_timeout=config.getfloat('replica', 'recovery_timeout'),
-        can_delayed=config.getboolean('replica', 'can_delayed'),
         primary_switch_disable_archive_restore=config.getboolean('replica', 'primary_switch_disable_archive_restore'),
-        primary_switch_checks=config.getint('replica', 'primary_switch_checks'),
-        primary_switch_restart=config.getboolean('replica', 'primary_switch_restart'),
         primary_unavailability_timeout=config.getfloat('replica', 'primary_unavailability_timeout'),
         walreceiver_disable_timeout=config.getfloat('replica', 'walreceiver_disable_timeout'),
         min_failover_timeout=config.getfloat('replica', 'min_failover_timeout'),

@@ -193,5 +193,5 @@ def test_primary_switchover_closes_pooler_despite_failed_replica_refresh(state_c
     assert cluster.records['switchover/state'] == 'candidate_found'
     state_consul.db.checkpoint.assert_called()
     state_consul.db.pgpooler.assert_called_with('stop')
-    state_consul.db.stop_postgresql.assert_called_once_with(timeout=60, wait=False)
+    state_consul.db.request_postgresql_stop.assert_called_once()
     assert cluster.holders['leader'] == ['me']

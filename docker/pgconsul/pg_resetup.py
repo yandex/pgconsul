@@ -21,6 +21,9 @@ import subprocess
 import sys
 import time
 
+from pgconsul import helpers, read_config
+from pgconsul.zk import create_zk
+
 WORKING_DIR = '/tmp'
 FLAG_FILE = os.path.join(WORKING_DIR, '.pgconsul_rewind_fail.flag')
 STATUS_FILE = os.path.join(WORKING_DIR, 'pgconsul.status')
@@ -214,6 +217,13 @@ def clean_pgdata(pgdata: str) -> None:
             os.remove(path)
 
 
+def clear_rewind_marker() -> None:
+    """The interrupted rewind belonged to the discarded PGDATA."""
+    with create_zk(read_config('/etc/pgconsul.conf'), lock_contender_name=helpers.get_cli_lock_contender_name()) as zk:
+        if zk.get_host_op() == 'rewind' and not zk.delete_host_op():
+            raise RuntimeError('Could not clear the local rewind marker in ZooKeeper')
+
+
 def recreate_replication_slot(primary: str, slot_name: str) -> None:
     """Drop and recreate the replication slot on the primary."""
     log.info('Recreating replication slot %s on %s...', slot_name, primary)
@@ -259,12 +269,14 @@ def start_postgresql() -> None:
     log.info('Waiting for postgresql to become ready...')
     for attempt in range(PG_START_TIMEOUT):
         result = run_as_postgres(
-            "psql --set ON_ERROR_STOP=1 -c 'SELECT 1'",
+            "psql -XAt --set ON_ERROR_STOP=1 -c 'SELECT pg_is_in_recovery()'",
             check=False,
             timeout=10,
         )
         if result.returncode == 0:
-            log.info('PostgreSQL is ready')
+            if result.stdout.strip() != 't':
+                raise RuntimeError('Rebuilt PostgreSQL did not start as a standby')
+            log.info('PostgreSQL is ready as a standby')
             return
         time.sleep(1)
 
@@ -283,6 +295,7 @@ def rebuild_from_primary(primary: str, pgdata: str) -> None:
 
     stop_services(pgdata)
     clean_pgdata(pgdata)
+    clear_rewind_marker()
     recreate_replication_slot(primary, slot_name)
     run_basebackup(primary, pgdata)
     generate_recovery_conf(primary, pgdata)
