@@ -310,6 +310,7 @@ class TestCreateZkClient:
         passed_cfg = zk_cls.call_args.kwargs['config']
         assert passed_cfg.path_prefix == '/custom'
 
+
 # === ZkClient lifecycle ===
 
 class TestZkClientInit:
