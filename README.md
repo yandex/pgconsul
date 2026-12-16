@@ -59,17 +59,17 @@ pgconsul-util switchover -r
 
 Enable maintenance mode (pause pgconsul activity)
 ```
-pgconsul-util maintenance -m enable
+pgconsul-util mnt
 ```
 
 Disable maintenance mode (resume pgconsul activity)
 ```
-pgconsul-util maintenance -m disable
+pgconsul-util mnt off
 ```
 
 Show maintenance status
 ```
-pgconsul-util maintenance -m show
+pgconsul-util mnt show
 ```
 
 Restart PostgreSQL on the local host under cluster maintenance.
