@@ -1735,6 +1735,11 @@ class pgconsul(object):
             logging.debug('Sleep for test purposes before disabling walreceiver: %s', pre_pause_sleep)
             time.sleep(pre_pause_sleep)
 
+        self._check_primary_ro_health(self._primary_healthcheck_host)
+        if self._primary_unreachable_since is None:
+            logging.info('Primary is reachable on the final RO health check; skipping failover.')
+            return False
+
         disable_timeout = self.config.getfloat('replica', 'walreceiver_disable_timeout')
         if not self.db.disable_wal_receiver(disable_timeout):
             return False
