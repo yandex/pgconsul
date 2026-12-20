@@ -22,7 +22,7 @@ Feature: Overloaded postgres is not restarted prematurely by pgconsul
                     min_failover_timeout: 120
                     primary_unavailability_timeout: 10
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -101,7 +101,7 @@ Feature: Overloaded postgres is not restarted prematurely by pgconsul
                     # Unfreeze the stopped process before restarting it.
                     pg_start: bash -c 'pkill -CONT postgres 2>/dev/null; /usr/bin/postgresql/pg_ctl stop -s -m fast -w -t 10 -D %p 2>/dev/null; exec /usr/bin/postgresql/pg_ctl start -s -w -t %t -D %p --log=/var/log/postgresql/postgresql.log'
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary

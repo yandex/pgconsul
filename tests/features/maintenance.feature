@@ -14,7 +14,7 @@ Feature: Check maintenance mode
                     primary_switch_checks: 1
                     sync_replication_in_maintenance: 'no'
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -44,7 +44,7 @@ Feature: Check maintenance mode
                     primary_switch_checks: 1
                     sync_replication_in_maintenance: 'no'
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -84,7 +84,7 @@ Feature: Check maintenance mode
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -137,7 +137,7 @@ Feature: Check maintenance mode
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -185,7 +185,7 @@ Feature: Check maintenance mode
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -232,7 +232,7 @@ Feature: Check maintenance mode
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -280,7 +280,7 @@ Feature: Check maintenance mode
                     primary_unavailability_timeout: 2
                     primary_switch_restart: no
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary

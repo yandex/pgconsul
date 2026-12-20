@@ -20,7 +20,7 @@ Feature: Check switchover
                     primary_unavailability_timeout: 2
                     primary_switch_restart: '<primary_switch_restart>'
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -101,7 +101,7 @@ Feature: Check switchover
                 commands:
                     promote: sleep 3 && false
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -149,7 +149,7 @@ Feature: Check switchover
                     min_failover_timeout: 120
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary

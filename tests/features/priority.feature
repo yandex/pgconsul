@@ -24,7 +24,7 @@ Feature: Replicas priority
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -60,10 +60,10 @@ Feature: Replicas priority
         And container "postgresql1" is streaming from container "new_primary"
         Then container "postgresql1" is a replica of container "new_primary"
 
-    Examples: <with_slots> replication slots
-        |   with_slots  |   use_slots   |
-        |     without   |       no      |
-        |      with     |       yes     |
+    Examples: replication slots
+        | use_slots |
+        | no |
+        | yes |
 
 
 
@@ -86,7 +86,7 @@ Feature: Replicas priority
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -117,10 +117,10 @@ Feature: Replicas priority
         Then container "postgresql2" is streaming from container "postgresql1"
         And container "postgresql3" is streaming from container "postgresql1"
 
-    Examples: <with_slots> replication slots
-        |   with_slots  |   use_slots   |
-        |    without    |       no      |
-        |     with      |       yes     |
+    Examples: replication slots
+        | use_slots |
+        | no |
+        | yes |
 
 
     Scenario: Missing priority key is always filled from config
@@ -130,7 +130,7 @@ Feature: Replicas priority
                  global:
                      priority: 10
         """
-        And a following cluster with "zookeeper" without replication slots
+        And a following cluster
         """
             postgresql1:
                 role: primary

@@ -19,7 +19,7 @@ Feature: Check pgconsul-util features
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -85,7 +85,7 @@ Feature: Check pgconsul-util features
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -130,7 +130,7 @@ Feature: Check pgconsul-util features
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -180,7 +180,7 @@ Feature: Check pgconsul-util features
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -235,7 +235,7 @@ Feature: Check pgconsul-util features
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -271,7 +271,7 @@ Feature: Check pgconsul-util features
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -313,7 +313,7 @@ Feature: Check pgconsul-util features
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -356,7 +356,7 @@ Feature: Check pgconsul-util features
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -415,7 +415,7 @@ Feature: Check pgconsul-util features
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -509,7 +509,7 @@ Feature: Check pgconsul-util features
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -575,7 +575,7 @@ Feature: Check pgconsul-util features
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -634,7 +634,7 @@ Feature: Check pgconsul-util features
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -680,7 +680,7 @@ Feature: Check pgconsul-util features
                     primary_switch_checks: 1
                     sync_replication_in_maintenance: 'no'
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -731,7 +731,7 @@ Feature: Check pgconsul-util features
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -765,7 +765,8 @@ Feature: Check pgconsul-util features
         Then command exit with return code "0"
 
 
-  Scenario: Check pgconsul-util info with cascade replica
+  Scenario: Check pgconsul-util info with cascade replica without replication slots
+
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
@@ -784,7 +785,7 @@ Feature: Check pgconsul-util features
                     primary_unavailability_timeout: 2
                     recovery_timeout: 10
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -830,7 +831,7 @@ Feature: Check pgconsul-util features
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -875,7 +876,7 @@ Feature: Check pgconsul-util features
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary

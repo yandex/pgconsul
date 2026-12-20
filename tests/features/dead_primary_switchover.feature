@@ -20,7 +20,7 @@ Feature: Switchover with dead primary
                     min_failover_timeout: 120
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -76,7 +76,7 @@ Feature: Switchover with dead primary
                     min_failover_timeout: 120
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary

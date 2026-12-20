@@ -19,7 +19,7 @@ Feature: Reset sync replication without HA replics
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary

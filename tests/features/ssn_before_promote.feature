@@ -25,7 +25,7 @@ Feature: SSN is set before promote to prevent data-loss window
                     primary_switch_checks: 1
                     min_failover_timeout: 1
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -106,7 +106,7 @@ Feature: SSN is set before promote to prevent data-loss window
                     primary_switch_checks: 1
                     min_failover_timeout: 1
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -189,7 +189,7 @@ Feature: SSN is set before promote to prevent data-loss window
                     primary_switch_checks: 1
                     min_failover_timeout: 120
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary

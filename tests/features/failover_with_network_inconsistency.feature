@@ -32,7 +32,7 @@ Feature: Failover with network inconsistency
             postgresql.conf:
                 synchronous_commit: 'on'
         """
-          And a following cluster with "zookeeper" with replication slots
+          And a following cluster
         """
             postgresql1:
                 role: primary
@@ -115,7 +115,7 @@ Feature: Failover with network inconsistency
                 synchronous_commit: 'on'
                 wal_retrieve_retry_interval: '1s'
         """
-          And a following cluster with "zookeeper" with replication slots
+          And a following cluster
         """
             postgresql1:
                 role: primary
@@ -216,7 +216,7 @@ Feature: Failover with network inconsistency
                 synchronous_commit: 'on'
                 wal_retrieve_retry_interval: '1s'
         """
-          And a following cluster with "zookeeper" with replication slots
+          And a following cluster
         """
             postgresql1:
                 role: primary
@@ -277,7 +277,7 @@ Feature: Failover with network inconsistency
                 replica:
                     min_failover_timeout: 1
         """
-        And a following cluster with "zookeeper" with replication slots
+        And a following cluster
         """
             postgresql1:
                 role: primary

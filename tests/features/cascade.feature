@@ -1,7 +1,8 @@
 Feature: Check not HA hosts
 
     @failover
-    Scenario: Check not ha host from primary
+    Scenario: Check not ha host from primary without replication slots
+
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
@@ -21,7 +22,7 @@ Feature: Check not HA hosts
                     primary_unavailability_timeout: 2
                     recovery_timeout: 10
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -48,7 +49,8 @@ Feature: Check not HA hosts
         And container "postgresql1" is in quorum group
 
     @failover
-    Scenario: Check cascade replica
+    Scenario: Check cascade replica without replication slots
+
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
@@ -67,7 +69,7 @@ Feature: Check not HA hosts
                     primary_unavailability_timeout: 2
                     recovery_timeout: 10
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -95,13 +97,14 @@ Feature: Check not HA hosts
         And container "postgresql3" is streaming from container "postgresql2"
 
     @auto_stream_from @fail_replication_source
-    Scenario: Cascade replica streams from primary when replication source fails
+    Scenario: Cascade replica streams from primary when replication source fails without replication slots
+
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
                 global:
                     priority: 0
-                    use_replication_slots: 'yes'
+                    use_replication_slots: 'no'
                     quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
@@ -114,7 +117,7 @@ Feature: Check not HA hosts
                     primary_unavailability_timeout: 2
                     recovery_timeout: 30
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -140,13 +143,14 @@ Feature: Check not HA hosts
 
 
     @auto_stream_from
-    Scenario: Cascade replica streams from new primary when old primary fails and it is replication source
+    Scenario: Cascade replica streams from new primary when old primary fails and it is replication source without replication slots
+
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
                 global:
                     priority: 0
-                    use_replication_slots: 'yes'
+                    use_replication_slots: 'no'
                     quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
@@ -159,7 +163,7 @@ Feature: Check not HA hosts
                     primary_unavailability_timeout: 2
                     recovery_timeout: 30
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -188,13 +192,14 @@ Feature: Check not HA hosts
 
 
     @auto_stream_from
-    Scenario: Cascade replica waits new primary if there are no hosts for streaming in HA
+    Scenario: Cascade replica waits new primary if there are no hosts for streaming in HA without replication slots
+
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
                 global:
                     priority: 0
-                    use_replication_slots: 'yes'
+                    use_replication_slots: 'no'
                     quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
@@ -210,7 +215,7 @@ Feature: Check not HA hosts
                 wal_sender_timeout: '2s'
                 wal_receiver_timeout: '2s'
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -236,13 +241,14 @@ Feature: Check not HA hosts
 
 
     @auto_stream_from
-    Scenario: Cascade replica returns stream from replication source if it is cascade replica too
+    Scenario: Cascade replica returns stream from replication source if it is cascade replica too without replication slots
+
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
                 global:
                     priority: 0
-                    use_replication_slots: 'yes'
+                    use_replication_slots: 'no'
                     quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
@@ -255,7 +261,7 @@ Feature: Check not HA hosts
                     primary_unavailability_timeout: 2
                     recovery_timeout: 30
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -290,13 +296,14 @@ Feature: Check not HA hosts
 
     # Cascade replica must accept switchover when on-disk recovery.conf is stale.
     @auto_stream_from_bug @switchover
-    Scenario: Cascade replica accepts switchover with stale recovery.conf
+    Scenario: Cascade replica accepts switchover with stale recovery.conf without replication slots
+
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
                 global:
                     priority: 0
-                    use_replication_slots: 'yes'
+                    use_replication_slots: 'no'
                     quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
@@ -308,7 +315,7 @@ Feature: Check not HA hosts
                     min_failover_timeout: 1
                     recovery_timeout: 30
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -366,7 +373,7 @@ Feature: Check not HA hosts
                     primary_unavailability_timeout: 2
                     recovery_timeout: 30
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary

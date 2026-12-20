@@ -21,7 +21,7 @@ Feature: Destroy primary in various scenarios
                     primary_unavailability_timeout: 2
                     primary_switch_restart: no
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -62,7 +62,7 @@ Feature: Destroy primary in various scenarios
                     primary_unavailability_timeout: 2
                     primary_switch_restart: no
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -120,7 +120,7 @@ Feature: Destroy primary in various scenarios
                     primary_unavailability_timeout: 2
                     primary_switch_restart: <primary_switch_restart>
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -162,16 +162,16 @@ Feature: Destroy primary in various scenarios
         Then pgconsul in container "postgresql1" is connected to zookeeper
         Then postgresql in container "postgresql1" was rewinded
 
-    Examples: synchronous replication <with_slots> slots, <destroy>/<repair>
-        | destroy                 | repair             | with_slots | use_slots | primary_switch_restart |
-        | stop                    | start              | without    | no        | yes                    |
-        | stop                    | start              | with       | yes       | yes                    |
-        | disconnect from network | connect to network | without    | no        | yes                    |
-        | disconnect from network | connect to network | with       | yes       | yes                    |
-        | stop                    | start              | without    | no        | no                     |
-        | stop                    | start              | with       | yes       | no                     |
-        | disconnect from network | connect to network | without    | no        | no                     |
-        | disconnect from network | connect to network | with       | yes       | no                     |
+    Examples: synchronous replication slots, <destroy>/<repair>
+        | destroy | repair | use_slots | primary_switch_restart |
+        | stop | start | no | yes |
+        | stop | start | yes | yes |
+        | disconnect from network | connect to network | no | yes |
+        | disconnect from network | connect to network | yes | yes |
+        | stop | start | no | no |
+        | stop | start | yes | no |
+        | disconnect from network | connect to network | no | no |
+        | disconnect from network | connect to network | yes | no |
 
 
     @failover_archive
@@ -196,7 +196,7 @@ Feature: Destroy primary in various scenarios
                     primary_switch_restart: 'no'
                     recovery_timeout: 20
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary

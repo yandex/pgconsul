@@ -43,12 +43,13 @@ CONTAINER_PORTS = {
     'woodpecker': [],
 }
 
-DOCKERFILE_CONTAINER_TYPES = {
-    'docker/pgconsul/Dockerfile': 'pgconsul',
-    'docker/pgconsul/Dockerfile.ha': 'pgconsul',
-    'docker/zookeeper/Dockerfile': 'zookeeper',
-    'docker/backup/Dockerfile': 'backup',
-    'docker/woodpecker/Dockerfile': 'woodpecker',
+IMAGE_CONTAINER_TYPES = {
+    'pgconsul:pgconsul': 'pgconsul',
+    'pgconsul:zookeeper': 'zookeeper',
+    'pgconsul:backup': 'backup',
+    'pgconsul:woodpecker': 'woodpecker',
+    'pgconsul:jepsen': 'jepsen',
+    'pgconsul:faultstorm': 'faultstorm',
 }
 
 LOG = logging.getLogger('helpers')
@@ -422,9 +423,9 @@ def container_inject_config(container, filename, confobj):
 
 
 def build_config_get_type(build):
-    """Container type of a docker-compose service, derived from its dockerfile."""
-    dockerfile = build['dockerfile'] if isinstance(build, dict) else build
-    return DOCKERFILE_CONTAINER_TYPES.get(dockerfile)
+    """Container type of a docker-compose service, derived from its image."""
+    image = build.get('image', '') if isinstance(build, dict) else build
+    return IMAGE_CONTAINER_TYPES.get(image)
 
 
 def container_check_file_exists(container, filepath):

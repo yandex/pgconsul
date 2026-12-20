@@ -19,7 +19,7 @@ Feature: Testing min_failover_timeout setting
                     min_failover_timeout: 240
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -67,7 +67,7 @@ Feature: Testing min_failover_timeout setting
         When we connect to network container "new_primary"
         Then zookeeper "zookeeper1" has "2" values for key "/pgconsul/postgresql/replics_info"
 
-    Examples: quorum replication <with_slots> slots, disconnect from network/connect to network
-        | with_slots | use_slots |
-        | without    | no        |
-        | with       | yes       |
+    Examples: quorum replication slots, disconnect from network/connect to network
+        | use_slots |
+        | no |
+        | yes |

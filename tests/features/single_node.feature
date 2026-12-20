@@ -1,6 +1,7 @@
 Feature: Single node
 
-    Scenario Outline: Single node primary is open with dead ZK
+    Scenario Outline: Single node primary is open with dead ZK without replication slots
+
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
@@ -20,7 +21,7 @@ Feature: Single node
                     primary_unavailability_timeout: 2
                     recovery_timeout: 10
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -79,7 +80,7 @@ Feature: Single node
             postgresql.conf:
                 synchronous_standby_names: 'test'
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary

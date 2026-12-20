@@ -22,7 +22,7 @@ Feature: Targeted switchover
                    failure_name: '<failure_name>'
                    failure_count: 1
        """
-       Given a following cluster with "zookeeper" with replication slots
+       Given a following cluster
        """
            postgresql1:
                role: primary
@@ -83,7 +83,7 @@ Feature: Targeted switchover
                     failure_name: '<failure_name>'
                     failure_count: 1
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary

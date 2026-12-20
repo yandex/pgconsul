@@ -20,7 +20,7 @@ Feature: Check availability on coordinator failure
                     primary_unavailability_timeout: 2
                     close_detached_after: 30
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -49,10 +49,10 @@ Feature: Check availability on coordinator failure
         And pgbouncer is running in container "postgresql2"
         And pgbouncer is running in container "postgresql3"
 
-    Examples: <with_slots> slots
-        | with_slots | use_slots |
-        |  without   |    no     |
-        |   with     |    yes    |
+    Examples: slots
+        | use_slots |
+        | no |
+        | yes |
 
     @coordinator_fail
     Scenario Outline: Kill coordinator and both replicas
@@ -73,7 +73,7 @@ Feature: Check availability on coordinator failure
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -102,7 +102,7 @@ Feature: Check availability on coordinator failure
         And we wait "10.0" seconds
         Then pgbouncer is not running in container "postgresql1"
 
-    Examples: <with_slots> slots
-        | with_slots | use_slots |
-        |  without   |    no     |
-        |   with     |    yes    |
+    Examples: slots
+        | use_slots |
+        | no |
+        | yes |

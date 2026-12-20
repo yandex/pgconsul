@@ -21,7 +21,7 @@ Feature: Quorum removal delay
                     wal_sender_timeout: '60s'
                     wal_receiver_timeout: '60s'
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -60,7 +60,7 @@ Feature: Quorum removal delay
                     wal_sender_timeout: '60s'
                     wal_receiver_timeout: '60s'
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -99,7 +99,7 @@ Feature: Quorum removal delay
                 replica:
                     primary_unavailability_timeout: 1
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary

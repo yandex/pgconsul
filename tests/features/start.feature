@@ -1,6 +1,7 @@
 Feature: Check startup logic
 
-    Scenario: pgconsul restarts without zookeeper
+    Scenario: pgconsul restarts without zookeeper without replication slots
+
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
@@ -18,7 +19,7 @@ Feature: Check startup logic
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary

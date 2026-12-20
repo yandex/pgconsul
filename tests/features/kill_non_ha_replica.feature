@@ -18,7 +18,7 @@ Feature: Destroy non HA replica in various scenarios
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -51,9 +51,9 @@ Feature: Destroy non HA replica in various scenarios
         Then container "postgresql3" is a replica of container "postgresql1"
         Then pgconsul in container "postgresql3" is connected to zookeeper
 
-    Examples: <with_slots> replication slots, <destroy>/<repair>
-        |          destroy        |       repair       | with_slots | use_slots |
-        |           stop          |        start       |  without   |    no     |
-        |           stop          |        start       |   with     |    yes    |
-        | disconnect from network | connect to network |  without   |    no     |
-        | disconnect from network | connect to network |   with     |    yes    |
+    Examples: replication slots, <destroy>/<repair>
+        | destroy | repair | use_slots |
+        | stop | start | no |
+        | stop | start | yes |
+        | disconnect from network | connect to network | no |
+        | disconnect from network | connect to network | yes |

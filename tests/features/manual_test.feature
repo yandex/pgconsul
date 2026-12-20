@@ -17,7 +17,7 @@ Feature: Manual test
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-          And a following cluster with "zookeeper" with replication slots
+          And a following cluster
         """
             postgresql1:
                 role: primary

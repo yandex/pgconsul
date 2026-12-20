@@ -19,7 +19,7 @@ Feature: Destroy synchronous replica in various scenarios
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -55,12 +55,12 @@ Feature: Destroy synchronous replica in various scenarios
         Then container "postgresql3" is a replica of container "postgresql1"
         Then pgconsul in container "postgresql3" is connected to zookeeper
 
-    Examples: <with_slots> replication slots, <destroy>/<repair>
-        |          destroy        |       repair       | with_slots | use_slots |
-        |           stop          |        start       |  without   |    no     |
-        |           stop          |        start       |   with     |    yes    |
-        | disconnect from network | connect to network |  without   |    no     |
-        | disconnect from network | connect to network |   with     |    yes    |
+    Examples: replication slots, <destroy>/<repair>
+        | destroy | repair | use_slots |
+        | stop | start | no |
+        | stop | start | yes |
+        | disconnect from network | connect to network | no |
+        | disconnect from network | connect to network | yes |
 
     Scenario Outline: Loss zookeeper connectivity
         Given a "pgconsul" container common config
@@ -80,7 +80,7 @@ Feature: Destroy synchronous replica in various scenarios
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -117,10 +117,10 @@ Feature: Destroy synchronous replica in various scenarios
             sync_state: quorum
         """
 
-    Examples: <with_slots> replication slots
-        | with_slots | use_slots |
-        |  without   |    no     |
-        |   with     |    yes    |
+    Examples: replication slots
+        | use_slots |
+        | no |
+        | yes |
 
 
     Scenario Outline: Loss connect to last quorum replica 
@@ -142,7 +142,7 @@ Feature: Destroy synchronous replica in various scenarios
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -179,10 +179,10 @@ Feature: Destroy synchronous replica in various scenarios
             sync_state: quorum
         """
 
-    Examples: <with_slots> replication slots
-        | with_slots | use_slots |
-        |  without   |    no     |
-        |   with     |    yes    |
+    Examples: replication slots
+        | use_slots |
+        | no |
+        | yes |
 
 
     @pause_replication
@@ -204,7 +204,7 @@ Feature: Destroy synchronous replica in various scenarios
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -249,7 +249,7 @@ Feature: Destroy synchronous replica in various scenarios
                     # Let pgconsul's TCP probes fill the listen queue quickly after SIGSTOP.
                     listen_backlog: 1
         """
-        And a following cluster with "zookeeper" with replication slots
+        And a following cluster
         """
             postgresql1:
                 role: primary
@@ -297,7 +297,7 @@ Feature: Destroy synchronous replica in various scenarios
                     primary_unavailability_timeout: 2
                     close_detached_after: 30
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -319,7 +319,7 @@ Feature: Destroy synchronous replica in various scenarios
         Then pgbouncer is running in container "postgresql2"
         Then container "postgresql2" is streaming from container "postgresql1"
 
-    Examples: <with_slots> replication slots
-        | with_slots | use_slots |
-        |  without   |    no     |
-        |   with     |    yes    |
+    Examples: replication slots
+        | use_slots |
+        | no |
+        | yes |

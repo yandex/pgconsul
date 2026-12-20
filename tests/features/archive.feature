@@ -22,7 +22,7 @@ Feature: Check WAL archiving works correctly
             postgresql.conf:
                 archive_command: '/bin/true'
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary

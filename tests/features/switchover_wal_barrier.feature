@@ -18,7 +18,7 @@ Feature: Switchover WAL barrier
                 debug:
                     debug_wal_barrier_wait_file: /tmp/allow_wal_barrier
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary

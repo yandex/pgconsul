@@ -21,7 +21,7 @@ Feature: Asynchronous replication
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -65,7 +65,7 @@ Feature: Asynchronous replication
         Then container "postgresql2" is a replica of container "postgresql1"
         Then container "postgresql3" is a replica of container "postgresql1"
 
-    Examples: <with_slots> replication slots
-        | with_slots | use_slots |
-        |  without   |    no     |
-        |   with     |    yes    |
+    Examples: replication slots
+        | use_slots |
+        | no |
+        | yes |

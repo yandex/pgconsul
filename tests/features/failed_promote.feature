@@ -20,7 +20,7 @@ Feature: Destroy new primary after promote and before sync with zookeeper
                 debug:
                     promote_checkpoint_sql: CHECKPOINT; SELECT pg_sleep('infinity');
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -58,12 +58,12 @@ Feature: Destroy new primary after promote and before sync with zookeeper
         Then pgconsul in container "postgresql1" is connected to zookeeper
         Then postgresql in container "postgresql1" was rewinded
 
-    Examples: quorum replication <with_slots> slots, <destroy>/<repair>
-        | with_slots | use_slots |          destroy        |       repair       |
-        |  without   |    no     |           stop          |        start       |
-        |   with     |    yes    |           stop          |        start       |
-        |  without   |    no     | disconnect from network | connect to network |
-        |   with     |    yes    | disconnect from network | connect to network |
+    Examples: quorum replication slots, <destroy>/<repair>
+        | use_slots | destroy | repair |
+        | no | stop | start |
+        | yes | stop | start |
+        | no | disconnect from network | connect to network |
+        | yes | disconnect from network | connect to network |
 
 
     @failed_promote_return_primary
@@ -86,7 +86,7 @@ Feature: Destroy new primary after promote and before sync with zookeeper
                 debug:
                     promote_checkpoint_sql: CHECKPOINT; SELECT pg_sleep('infinity');
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
                 role: primary
@@ -127,9 +127,9 @@ Feature: Destroy new primary after promote and before sync with zookeeper
         Then postgresql in container "new_replica" was not rewinded
         Then postgresql in container "postgresql1" was rewinded
 
-    Examples: quorum replication <with_slots> slots, <destroy>/<repair>
-        | with_slots | use_slots |          destroy        |       repair       |
-        |  without   |    no     |           stop          |        start       |
-        |   with     |    yes    |           stop          |        start       |
-        |  without   |    no     | disconnect from network | connect to network |
-        |   with     |    yes    | disconnect from network | connect to network |
+    Examples: quorum replication slots, <destroy>/<repair>
+        | use_slots | destroy | repair |
+        | no | stop | start |
+        | yes | stop | start |
+        | no | disconnect from network | connect to network |
+        | yes | disconnect from network | connect to network |

@@ -7,7 +7,7 @@ Feature: Destructive operation tracking
                 replica:
                     primary_unavailability_timeout: 100500
         """
-        And a following cluster with "zookeeper" without replication slots
+        And a following cluster
         """
             postgresql1:
                 role: primary
@@ -27,7 +27,7 @@ Feature: Destructive operation tracking
                 replica:
                     primary_unavailability_timeout: 100500
         """
-        And a following cluster with "zookeeper" without replication slots
+        And a following cluster
         """
             postgresql1:
                 role: primary

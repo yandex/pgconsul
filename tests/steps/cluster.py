@@ -71,7 +71,6 @@ class PGCluster(object):
         for member, conf in members.items():
             self.add_primary(member, conf)
             self.add_replica(member, conf)
-            _set_use_slots_in_pgconsul_config(conf, use_slots)
         # add recovery.conf config to all replicas
         for replica in self.replicas.keys():
             assert replica in self.services, 'missing config for "{name}" in compose'.format(name=replica)
@@ -226,29 +225,30 @@ def _ensure_zk_alive(context, name, alive_timeout=60, max_retries=3):
     )
 
 
-@given('a following cluster with "(?P<lock_type>[a-zA-Z0-9_-]+)" (?P<with_slots>[a-zA-Z0-9_-]+) replication slots')
-def step_cluster(context, lock_type, with_slots):
-    use_slots = with_slots == 'with'
+@given('a following cluster')
+def step_cluster(context):
+    # Determine use_slots from the pgconsul common config.
+    common_config = context.config.get('pgconsul', {})
+    pgconsul_conf = common_config.get('pgconsul.conf', {})
+    use_slots = pgconsul_conf.get('global', {}).get('use_replication_slots', 'no') == 'yes'
 
     cluster = PGCluster(yaml.safe_load(context.text) or {}, context.compose, use_slots)
 
     context.execute_steps(""" Given a "backup" container "backup1" """)
 
     zk_names = []
-    # If we use zookeeper we need to create it in separate containers.
-    if lock_type == 'zookeeper':
-        # Find all zookeepers in compose and start it
-        for name, service_config in context.compose['services'].items():
-            if helpers.build_config_get_type(service_config['build']) != 'zookeeper':
-                continue
-            zk_names.append(name)
-            context.execute_steps(
-                """
-                Given a "zookeeper" container "{name}"
-            """.format(
-                    name=name
-                )
+    # ZooKeeper containers are always started — they are the coordinator.
+    for name, service_config in context.compose['services'].items():
+        if helpers.build_config_get_type(service_config.get('image', '')) != 'zookeeper':
+            continue
+        zk_names.append(name)
+        context.execute_steps(
+            """
+            Given a "zookeeper" container "{name}"
+        """.format(
+                name=name
             )
+        )
 
     # Start containers
     helpers.LOG.debug('Start containers')
@@ -384,12 +384,12 @@ def step_container_with_config(context, cont_type, name):
     docker_config = copy.deepcopy(context.compose['services'][name])
 
     # Check that image type is correct
-    build = docker_config.pop('build')
-    image_type = helpers.build_config_get_type(build)
+    image = docker_config.pop('image')
+    image_type = helpers.build_config_get_type(image)
     assert image_type == cont_type, (
         'invalid container type, '
         'expected "{cont_type}", docker-compose.yml has '
-        'build "{build}"'.format(cont_type=cont_type, build=build)
+        'image "{image}"'.format(cont_type=cont_type, image=image)
     )
 
     # Pop keys that will be changed
