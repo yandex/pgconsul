@@ -51,8 +51,16 @@ def step_common_config(context, cont_type):
 class PGCluster(object):
     def __init__(self, members, docker_compose, use_slots=False):
         assert isinstance(members, dict)
+        # Normalize empty members (YAML "key:" with no value) to empty dicts.
+        for member in members:
+            if members[member] is None:
+                members[member] = {}
         self.members = members
         self.services = docker_compose['services']
+
+        # FQDN → member name mapping, to resolve stream_from (a FQDN in
+        # pgconsul.conf.global) back to a member name.
+        fqdn_to_member = {self.member_fqdn(m): m for m in self.services}
 
         # The first member is the primary; the rest are replicas.
         # Images are built so that postgresql1 starts as primary, others as
@@ -61,13 +69,38 @@ class PGCluster(object):
         self.primary = member_names[0]
         self.replicas = {}
         for member in member_names[1:]:
-            self.replicas[member] = members[member].get('stream_from', self.primary)
+            stream_from_fqdn = (
+                members[member]
+                .get('pgconsul.conf', {})
+                .get('global', {})
+                .get('stream_from')
+            )
+            self.replicas[member] = fqdn_to_member.get(stream_from_fqdn, self.primary) if stream_from_fqdn else self.primary
 
         # add recovery.conf config to all replicas
-        for replica in self.replicas.keys():
-            assert replica in self.services, 'missing config for "{name}" in compose'.format(name=replica)
-            if 'config' not in members[replica]:
-                members[replica]['config'] = {}
+        #for replica in self.replicas.keys():
+        #    assert replica in self.services, 'missing config for "{name}" in compose'.format(name=replica)
+        #    members[replica].update(
+        #        {
+        #            'recovery.conf': {
+        #                'recovery_target_timeline': 'latest',
+        #                'primary_conninfo': 'host={host} application_name={app}'.format(
+        #                    host=self.member_fqdn(self.replicas[replica]), app=self.member_appname(replica)
+        #                ),
+        #                'restore_command': 'rsync -a --password-file=/etc/archive.passwd'
+        #                ' rsync://archive@pgconsul_backup1_1.pgconsul_pgconsul_net:'
+        #                '/archive/%f %p',
+        #            },
+        #            'standby.signal': {},
+        #        }
+        #    )
+        #    # add primary_slot_name to recovery.conf if we are using slots
+        #    if use_slots:
+        #        members[replica]['recovery.conf'].update(
+        #            {
+        #                'primary_slot_name': self.member_slotname(replica),
+        #            }
+        #        )
 
     def member_type(self, member):
         return self.members[member].get('type', 'pgconsul')
@@ -85,7 +118,9 @@ class PGCluster(object):
         return self.member_appname(member)
 
     def config(self, member):
-        return self.members[member].get('config', dict())
+        # Each key in the member dict is a config filename (pgconsul.conf,
+        # recovery.conf, etc.); filter out non-config metadata keys.
+        return {k: v for k, v in self.members[member].items() if k != 'type'}
 
     def get_primary(self):
         return self.primary
@@ -196,6 +231,7 @@ def step_cluster(context):
 
     zk_names = []
     # ZooKeeper containers are always started — they are the coordinator.
+    helpers.LOG.debug('Start ZK containers')
     for name, service_config in context.compose['services'].items():
         if helpers.build_config_get_type(service_config.get('image', '')) != 'zookeeper':
             continue
@@ -368,11 +404,11 @@ def step_container_with_config(context, cont_type, name):
     # while jepsen test use another image for container pgconsul
     # we need to create pgconsul container from our custom image
     # not image from docker-compose.yml
-    image = (
-        os.environ.get('PGCONSUL_IMAGE')
-        if cont_type == 'pgconsul'
-        else '{project}-{name}'.format(project=context.project, name=name)
-    )
+    #image = (
+    #    os.environ.get('PGCONSUL_IMAGE')
+    #    if cont_type == 'pgconsul'
+    #    else '{project}-{name}'.format(project=context.project, name=name)
+    #)
 
     # create dict {container_port: None} for each container's
     # exposed port (docker will use next free port automatically)

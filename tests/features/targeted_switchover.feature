@@ -22,20 +22,17 @@ Feature: Targeted switchover
         Given a following cluster
         """
             postgresql1:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 3
+                pgconsul.conf:
+                    global:
+                        priority: 3
             postgresql2:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
 
         """
         Then container "postgresql3" is in quorum group
@@ -75,20 +72,17 @@ Feature: Targeted switchover
         Given a following cluster
         """
             postgresql1:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 3
+                pgconsul.conf:
+                    global:
+                        priority: 3
             postgresql2:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
 
         """
         Then container "postgresql3" is in quorum group

@@ -23,15 +23,13 @@ Feature: Replication slots
         """
             postgresql1:
             postgresql2:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
         """
         Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"
         """

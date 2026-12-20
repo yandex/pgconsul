@@ -22,20 +22,17 @@ Feature: Check startup logic
         Given a following cluster
         """
             postgresql1:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql2:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 3
+                pgconsul.conf:
+                    global:
+                        priority: 3
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then container "postgresql3" is in quorum group

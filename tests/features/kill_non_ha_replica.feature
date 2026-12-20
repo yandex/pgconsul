@@ -23,11 +23,9 @@ Feature: Destroy non HA replica in various scenarios
             postgresql1:
             postgresql2:
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
-                stream_from: postgresql1
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then container "postgresql2" is in quorum group

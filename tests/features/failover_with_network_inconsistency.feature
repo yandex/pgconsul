@@ -36,15 +36,13 @@ Feature: Failover with network inconsistency
         """
             postgresql1:
             postgresql2:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
         """
         # Run load testing
         When we run load testing
@@ -116,15 +114,13 @@ Feature: Failover with network inconsistency
         """
             postgresql1:
             postgresql2:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
         """
         When we wait "30" seconds
         When we disable archiving in "postgresql1"
@@ -214,15 +210,13 @@ Feature: Failover with network inconsistency
         """
             postgresql1:
             postgresql2:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
         """
         When we wait "30" seconds
         When we disable archiving in "postgresql1"
@@ -274,13 +268,12 @@ Feature: Failover with network inconsistency
             postgresql2:
             postgresql3:
             postgresql4:
-                config:
-                    pgconsul.conf:
-                        replica:
-                            primary_switch_checks: 1000
-                    postgresql.conf:
-                        checkpoint_timeout: 30s
-                        wal_keep_size: 1GB  # Keep old-timeline WAL on the replica for pg_rewind.
+                pgconsul.conf:
+                    replica:
+                        primary_switch_checks: 1000
+                postgresql.conf:
+                    checkpoint_timeout: 30s
+                    wal_keep_size: 1GB  # Keep old-timeline WAL on the replica for pg_rewind.
         """
         Then container "postgresql2" is in quorum group
         And container "postgresql3" is in quorum group

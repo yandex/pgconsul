@@ -21,15 +21,13 @@ Feature: Switchover WAL barrier
         Given a following cluster
         """
             postgresql1:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 3
+                pgconsul.conf:
+                    global:
+                        priority: 3
             postgresql2:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
         """
         When we do targeted switchover from container "postgresql1" to container "postgresql2"
         Then container "postgresql1" pgconsul log contains "Waiting for WAL barrier injection file"

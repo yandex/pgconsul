@@ -27,11 +27,9 @@ Feature: Check not HA hosts
             postgresql1:
             postgresql2:
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
-                stream_from: postgresql1
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
         """
 
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
@@ -71,11 +69,9 @@ Feature: Check not HA hosts
             postgresql1:
             postgresql2:
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql2_1.pgconsul_pgconsul_net
-                stream_from: postgresql2
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql2_1.pgconsul_pgconsul_net
         """
 
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
@@ -116,11 +112,9 @@ Feature: Check not HA hosts
             postgresql1:
             postgresql2:
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql2_1.pgconsul_pgconsul_net
-                stream_from: postgresql2
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql2_1.pgconsul_pgconsul_net
         """
 
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
@@ -159,11 +153,9 @@ Feature: Check not HA hosts
             postgresql1:
             postgresql2:
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
-                stream_from: postgresql1
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
         """
 
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
@@ -207,11 +199,9 @@ Feature: Check not HA hosts
         """
             postgresql1:
             postgresql2:
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
-                stream_from: postgresql1
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
         """
 
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
@@ -252,17 +242,13 @@ Feature: Check not HA hosts
             postgresql1:
             postgresql2:
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql2_1.pgconsul_pgconsul_net
-                stream_from: postgresql2
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql2_1.pgconsul_pgconsul_net
             postgresql4:
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql3_1.pgconsul_pgconsul_net
-                stream_from: postgresql3
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql3_1.pgconsul_pgconsul_net
         """
 
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
@@ -302,11 +288,9 @@ Feature: Check not HA hosts
             postgresql1:
             postgresql2:
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
-                stream_from: postgresql1
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
         """
 
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
@@ -357,11 +341,9 @@ Feature: Check not HA hosts
             postgresql1:
             postgresql2:
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql2_1.pgconsul_pgconsul_net
-                stream_from: postgresql2
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql2_1.pgconsul_pgconsul_net
         """
 
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"

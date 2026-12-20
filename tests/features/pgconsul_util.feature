@@ -267,10 +267,9 @@ Feature: Check pgconsul-util features
         """
             postgresql1:
             postgresql2:
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         When we run following command on host "postgresql1"
@@ -347,20 +346,17 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
             postgresql2:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 3
+                pgconsul.conf:
+                    global:
+                        priority: 3
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then container "postgresql3" is in quorum group
@@ -403,20 +399,17 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
             postgresql2:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 3
+                pgconsul.conf:
+                    global:
+                        priority: 3
         """
         When we gracefully stop "pgconsul" in container "postgresql1"
         And we gracefully stop "pgconsul" in container "postgresql2"
@@ -709,20 +702,17 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql2:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 3
+                pgconsul.conf:
+                    global:
+                        priority: 3
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         When we run following command on host "postgresql1"
@@ -762,11 +752,9 @@ Feature: Check pgconsul-util features
             postgresql1:
             postgresql2:
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql2_1.pgconsul_pgconsul_net
-                stream_from: postgresql2
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql2_1.pgconsul_pgconsul_net
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         When we run following command on host "postgresql1"
@@ -846,20 +834,17 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
             postgresql2:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 3
+                pgconsul.conf:
+                    global:
+                        priority: 3
         """
         When we set value "scheduled" for key "/pgconsul/postgresql/failover_state" in zookeeper "zookeeper1"
         And we run following command on host "postgresql1"

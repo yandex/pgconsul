@@ -25,25 +25,21 @@ Feature: Check that replicas change primary consecutively
         """
             postgresql1:
             postgresql2:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 4
+                pgconsul.conf:
+                    global:
+                        priority: 4
             postgresql3:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 3
+                pgconsul.conf:
+                    global:
+                        priority: 3
             postgresql4:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql5:
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
         """
         Then container "postgresql2" is in quorum group
         Then container "postgresql2" is streaming from container "postgresql1"
