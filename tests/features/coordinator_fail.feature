@@ -23,15 +23,12 @@ Feature: Check availability on coordinator failure
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 2
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -76,15 +73,12 @@ Feature: Check availability on coordinator failure
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 2
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:

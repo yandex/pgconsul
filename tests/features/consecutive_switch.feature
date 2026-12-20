@@ -24,27 +24,22 @@ Feature: Check that replicas change primary consecutively
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 4
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 3
             postgresql4:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 2
             postgresql5:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:

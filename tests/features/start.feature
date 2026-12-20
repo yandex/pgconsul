@@ -22,19 +22,16 @@ Feature: Check startup logic
         Given a following cluster
         """
             postgresql1:
-                role: primary
                 config:
                     pgconsul.conf:
                         global:
                             priority: 2
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 1
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:

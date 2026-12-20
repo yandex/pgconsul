@@ -17,7 +17,6 @@ Feature: Check maintenance mode
         Given a following cluster
         """
             postgresql1:
-                role: primary
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         When we set value "enable" for key "/pgconsul/postgresql/maintenance" in zookeeper "zookeeper1"
@@ -47,7 +46,6 @@ Feature: Check maintenance mode
         Given a following cluster
         """
             postgresql1:
-                role: primary
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         When we set value "enable" for key "/pgconsul/postgresql/maintenance" in zookeeper "zookeeper1"
@@ -87,15 +85,12 @@ Feature: Check maintenance mode
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 2
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -140,15 +135,12 @@ Feature: Check maintenance mode
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 2
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -188,15 +180,12 @@ Feature: Check maintenance mode
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 2
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -235,15 +224,12 @@ Feature: Check maintenance mode
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 2
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -283,15 +269,12 @@ Feature: Check maintenance mode
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 2
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:

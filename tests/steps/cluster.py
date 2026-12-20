@@ -47,16 +47,6 @@ def step_common_config(context, cont_type):
     context.config[cont_type] = yaml.safe_load(context.text) or {}
 
 
-def _set_use_slots_in_pgconsul_config(config, use_slots):
-    if 'config' not in config:
-        config['config'] = {}
-    if 'pgconsul.conf' not in config['config']:
-        config['config']['pgconsul.conf'] = {}
-    pgconsul_conf = config['config']['pgconsul.conf']
-    if 'global' not in pgconsul_conf:
-        pgconsul_conf['global'] = {}
-    pgconsul_conf['global']['use_replication_slots'] = 'yes' if use_slots else 'no'
-
 
 class PGCluster(object):
     def __init__(self, members, docker_compose, use_slots=False):
@@ -64,52 +54,20 @@ class PGCluster(object):
         self.members = members
         self.services = docker_compose['services']
 
-        self.primary = None
+        # The first member is the primary; the rest are replicas.
+        # Images are built so that postgresql1 starts as primary, others as
+        # replicas — the cluster YAML no longer needs explicit `role` fields.
+        member_names = list(members.keys())
+        self.primary = member_names[0]
         self.replicas = {}
+        for member in member_names[1:]:
+            self.replicas[member] = members[member].get('stream_from', self.primary)
 
-        # check all members and remember who is primary and replicas
-        for member, conf in members.items():
-            self.add_primary(member, conf)
-            self.add_replica(member, conf)
         # add recovery.conf config to all replicas
         for replica in self.replicas.keys():
             assert replica in self.services, 'missing config for "{name}" in compose'.format(name=replica)
             if 'config' not in members[replica]:
                 members[replica]['config'] = {}
-            members[replica]['config'].update(
-                {
-                    'recovery.conf': {
-                        'recovery_target_timeline': 'latest',
-                        'primary_conninfo': 'host={host} application_name={app}'.format(
-                            host=self.member_fqdn(self.replicas[replica]), app=self.member_appname(replica)
-                        ),
-                        'restore_command': 'rsync -a --password-file=/etc/archive.passwd'
-                        ' rsync://archive@pgconsul_backup1_1.pgconsul_pgconsul_net:'
-                        '/archive/%f %p',
-                    },
-                    'standby.signal': {},
-                }
-            )
-            # add primary_slot_name to recovery.conf if we are using slots
-            if use_slots:
-                members[replica]['config']['recovery.conf'].update(
-                    {
-                        'primary_slot_name': self.member_slotname(replica),
-                    }
-                )
-
-    def add_primary(self, member, conf):
-        role = conf['role']
-        if role == 'primary':
-            assert self.primary is None, 'detected more than 1 primary {primaries}'.format(
-                primaries=[self.primary, member]
-            )
-            self.primary = member
-
-    def add_replica(self, member, conf):
-        role = conf['role']
-        if role == 'replica':
-            self.replicas[member] = conf.get('stream_from', self.primary)
 
     def member_type(self, member):
         return self.members[member].get('type', 'pgconsul')
@@ -243,7 +201,7 @@ def step_cluster(context):
             continue
         zk_names.append(name)
         context.execute_steps(
-            """
+        """
             Given a "zookeeper" container "{name}"
         """.format(
                 name=name
@@ -273,17 +231,18 @@ def step_cluster(context):
             )
         )
 
-    if use_slots:
-        # create replication slots on primary
-        helpers.LOG.debug('Creating replication slots on primary')
-        for replica in cluster.get_replicas().keys():
-            context.execute_steps(
-                """
-                Given a replication slot "{name}" in container "{primary}"
-            """.format(
-                    primary=cluster.get_replicas()[replica], name=cluster.member_slotname(replica)
-                )
-            )
+    # NOTE: pgconsul should create slots itself if needed
+    #if use_slots:
+    #    # create replication slots on primary
+    #    helpers.LOG.debug('Creating replication slots on primary')
+    #    for replica in cluster.get_replicas().keys():
+    #        context.execute_steps(
+    #            """
+    #            Given a replication slot "{name}" in container "{primary}"
+    #        """.format(
+    #                primary=cluster.get_replicas()[replica], name=cluster.member_slotname(replica)
+    #            )
+    #        )
 
     # Check that expected to be primary container is primary
     helpers.LOG.debug('Checking primary')
@@ -1323,20 +1282,20 @@ def step_container_is_streaming_from(context, replica, primary):
     helpers.LOG.debug(f'Step 1: Verifying that {primary} is primary')
     context.execute_steps(f'Then container "{primary}" is primary')
     helpers.LOG.debug(f'Step 1 completed: {primary} is primary')
-    
+
     replica_service = _get_service(context, replica)
     replica_fqdn = f'{replica_service["hostname"]}.{replica_service["domainname"]}'
-    
+
     helpers.LOG.debug(f'Step 2: Checking replics_info in ZK for {replica_fqdn}')
     helpers.LOG.debug(f'Replica FQDN: {replica_fqdn}')
-    
+
     # Get current replics_info for debugging
     zk_value = helpers.get_zk_value(context, ZK_HOST, '/pgconsul/postgresql/replics_info')
     if zk_value:
         helpers.LOG.debug(f'Current replics_info in ZK: {zk_value}')
     else:
         helpers.LOG.debug(f'No replics_info found in ZK')
-    
+
     helpers.LOG.debug(f'Waiting for container {replica} to be streaming from {primary}')
     assert zk.has_subset_of_values(
         context,

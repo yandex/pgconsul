@@ -25,19 +25,16 @@ Feature: Targeted switchover
        Given a following cluster
        """
            postgresql1:
-               role: primary
                config:
                    pgconsul.conf:
                        global:
                            priority: 3
            postgresql2:
-               role: replica
                config:
                    pgconsul.conf:
                        global:
                            priority: 1
            postgresql3:
-               role: replica
                config:
                    pgconsul.conf:
                        global:
@@ -86,19 +83,16 @@ Feature: Targeted switchover
         Given a following cluster
         """
             postgresql1:
-                role: primary
                 config:
                     pgconsul.conf:
                         global:
                             priority: 3
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 1
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:

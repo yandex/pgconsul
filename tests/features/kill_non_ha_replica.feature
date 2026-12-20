@@ -21,11 +21,8 @@ Feature: Destroy non HA replica in various scenarios
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:

@@ -24,11 +24,8 @@ Feature: Asynchronous replication
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"

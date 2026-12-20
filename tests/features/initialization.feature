@@ -66,11 +66,8 @@ Feature: Test that tests infrastructure works correctly.
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
         """
         Then container "postgresql1" is primary
         Then container "postgresql2" is a replica of container "postgresql1"

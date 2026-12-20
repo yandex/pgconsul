@@ -24,16 +24,13 @@ Feature: Single node
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
                 stream_from: postgresql1
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -83,7 +80,6 @@ Feature: Single node
         Given a following cluster
         """
             postgresql1:
-                role: primary
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         And postgresql in container "postgresql1" has empty option "synchronous_standby_names"

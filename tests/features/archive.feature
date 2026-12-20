@@ -25,7 +25,6 @@ Feature: Check WAL archiving works correctly
         Given a following cluster
         """
             postgresql1:
-                role: primary
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         And postgresql in container "postgresql1" has value "/bin/true" for option "archive_command"

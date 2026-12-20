@@ -10,11 +10,8 @@ Feature: Destructive operation tracking
         And a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
         """
         When we set value "rewind" for key "/pgconsul/postgresql/all_hosts/pgconsul_postgresql1_1.pgconsul_pgconsul_net/op" in zookeeper "zookeeper1"
         Then zookeeper "zookeeper1" has holder "None" for lock "/pgconsul/postgresql/leader"
@@ -30,11 +27,8 @@ Feature: Destructive operation tracking
         And a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
         """
         When we set value "rewind" for key "/pgconsul/postgresql/all_hosts/pgconsul_postgresql2_1.pgconsul_pgconsul_net/op" in zookeeper "zookeeper1"
         Then zookeeper "zookeeper1" has value "None" for key "/pgconsul/postgresql/all_hosts/pgconsul_postgresql2_1.pgconsul_pgconsul_net/op"

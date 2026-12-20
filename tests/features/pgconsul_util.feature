@@ -22,7 +22,6 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                role: primary
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         When we run following command on host "postgresql1"
@@ -88,9 +87,7 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         And container "postgresql2" is in quorum group
@@ -133,9 +130,7 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         And container "postgresql2" is in quorum group
@@ -183,9 +178,7 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         And container "postgresql2" is in quorum group
@@ -238,7 +231,6 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                role: primary
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         When we run following command on host "postgresql1"
@@ -274,9 +266,7 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -316,9 +306,7 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then container "postgresql2" is in quorum group
@@ -359,19 +347,16 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                role: primary
                 config:
                     pgconsul.conf:
                         global:
                             priority: 1
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 2
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -418,19 +403,16 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                role: primary
                 config:
                     pgconsul.conf:
                         global:
                             priority: 1
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 2
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -512,9 +494,7 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
         """
         When we gracefully stop "pgconsul" in container "postgresql1"
         And we gracefully stop "pgconsul" in container "postgresql2"
@@ -578,9 +558,7 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         And container "postgresql2" is in quorum group
@@ -637,9 +615,7 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
         """
         When we disconnect from network container "zookeeper1"
         And we disconnect from network container "zookeeper2"
@@ -683,7 +659,6 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                role: primary
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         When we run following command on host "postgresql1"
@@ -734,19 +709,16 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                role: primary
                 config:
                     pgconsul.conf:
                         global:
                             priority: 2
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 1
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -788,11 +760,8 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -834,9 +803,7 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         And container "postgresql2" is in quorum group
@@ -879,19 +846,16 @@ Feature: Check pgconsul-util features
         Given a following cluster
         """
             postgresql1:
-                role: primary
                 config:
                     pgconsul.conf:
                         global:
                             priority: 1
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 2
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:

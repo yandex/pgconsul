@@ -27,15 +27,12 @@ Feature: Replicas priority
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 1
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -89,15 +86,12 @@ Feature: Replicas priority
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 1
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -133,11 +127,8 @@ Feature: Replicas priority
         And a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
         """
         When we remove key "/pgconsul/postgresql/all_hosts/pgconsul_postgresql2_1.pgconsul_pgconsul_net/prio" in zookeeper "zookeeper1"
         And we remove key "/pgconsul/postgresql/all_hosts/pgconsul_postgresql1_1.pgconsul_pgconsul_net/prio" in zookeeper "zookeeper1"

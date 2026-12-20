@@ -24,15 +24,12 @@ Feature: Check disable sync replication
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 1
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -70,15 +67,12 @@ Feature: Check disable sync replication
         Given a following cluster:
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             priority: 1
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:

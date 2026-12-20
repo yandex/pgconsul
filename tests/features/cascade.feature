@@ -25,11 +25,8 @@ Feature: Check not HA hosts
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -72,11 +69,8 @@ Feature: Check not HA hosts
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -120,11 +114,8 @@ Feature: Check not HA hosts
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -166,11 +157,8 @@ Feature: Check not HA hosts
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -218,9 +206,7 @@ Feature: Check not HA hosts
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -264,18 +250,14 @@ Feature: Check not HA hosts
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
                             stream_from: pgconsul_postgresql2_1.pgconsul_pgconsul_net
                 stream_from: postgresql2
             postgresql4:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -318,11 +300,8 @@ Feature: Check not HA hosts
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
@@ -376,11 +355,8 @@ Feature: Check not HA hosts
         Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
                 config:
                     pgconsul.conf:
                         global:
