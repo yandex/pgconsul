@@ -20,8 +20,6 @@ Feature: Destroy primary in various scenarios
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     primary_switch_restart: no
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
         """
         Given a following cluster with "zookeeper" with replication slots
         """
@@ -63,8 +61,6 @@ Feature: Destroy primary in various scenarios
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     primary_switch_restart: no
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
         """
         Given a following cluster with "zookeeper" with replication slots
         """
@@ -123,8 +119,6 @@ Feature: Destroy primary in various scenarios
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     primary_switch_restart: <primary_switch_restart>
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_<with_slots>_slot.sh %m %p
         """
         Given a following cluster with "zookeeper" <with_slots> replication slots
         """
@@ -201,8 +195,6 @@ Feature: Destroy primary in various scenarios
                     primary_unavailability_timeout: 2
                     primary_switch_restart: 'no'
                     recovery_timeout: 20
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
         """
         Given a following cluster with "zookeeper" with replication slots
         """

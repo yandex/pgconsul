@@ -18,8 +18,6 @@ Feature: Testing min_failover_timeout setting
                     primary_switch_checks: 1
                     min_failover_timeout: 240
                     primary_unavailability_timeout: 2
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_<with_slots>_slot.sh %m %p
         """
         Given a following cluster with "zookeeper" <with_slots> replication slots
         """

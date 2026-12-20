@@ -17,8 +17,6 @@ Feature: Destroy new primary after promote and before sync with zookeeper
                     primary_switch_checks: 1
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_<with_slots>_slot.sh %m %p
                 debug:
                     promote_checkpoint_sql: CHECKPOINT; SELECT pg_sleep('infinity');
         """
@@ -85,8 +83,6 @@ Feature: Destroy new primary after promote and before sync with zookeeper
                     primary_switch_checks: 1
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_<with_slots>_slot.sh %m %p
                 debug:
                     promote_checkpoint_sql: CHECKPOINT; SELECT pg_sleep('infinity');
         """

@@ -55,14 +55,7 @@ def _set_use_slots_in_pgconsul_config(config, use_slots):
     pgconsul_conf = config['config']['pgconsul.conf']
     if 'global' not in pgconsul_conf:
         pgconsul_conf['global'] = {}
-    if 'commands' not in pgconsul_conf:
-        pgconsul_conf['commands'] = {}
-    if use_slots:
-        pgconsul_conf['global']['use_replication_slots'] = 'yes'
-        pgconsul_conf['commands']['generate_recovery_conf'] = '/usr/local/bin/gen_rec_conf_with_slot.sh %m %p'
-    else:
-        pgconsul_conf['global']['use_replication_slots'] = 'no'
-        pgconsul_conf['commands']['generate_recovery_conf'] = '/usr/local/bin/gen_rec_conf_without_slot.sh %m %p'
+    pgconsul_conf['global']['use_replication_slots'] = 'yes' if use_slots else 'no'
 
 
 class PGCluster(object):

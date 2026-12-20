@@ -19,8 +19,6 @@ Feature: Check switchover
                     min_failover_timeout: 120
                     primary_unavailability_timeout: 2
                     primary_switch_restart: '<primary_switch_restart>'
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
         """
         Given a following cluster with "zookeeper" with replication slots
         """
@@ -102,7 +100,6 @@ Feature: Check switchover
                     recovery_timeout: 10
                 commands:
                     promote: sleep 3 && false
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
         """
         Given a following cluster with "zookeeper" with replication slots
         """
@@ -151,8 +148,6 @@ Feature: Check switchover
                     primary_switch_checks: 3
                     min_failover_timeout: 120
                     primary_unavailability_timeout: 2
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
         """
         Given a following cluster with "zookeeper" with replication slots
         """

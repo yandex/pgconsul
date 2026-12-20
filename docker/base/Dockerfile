@@ -191,10 +191,7 @@ COPY docker/pgconsul/pgpass /root/.pgpass
 COPY docker/pgconsul/gen_rec_conf.sh /usr/local/bin/gen_rec_conf.sh
 COPY docker/pgconsul/setup.sh /usr/local/bin/setup.sh
 COPY docker/pgconsul/pg_resetup.py /usr/local/bin/pg_resetup.py
-COPY docker/pgconsul/gen_rec_conf_with_slot.sh \
-     docker/pgconsul/gen_rec_conf_without_slot.sh \
-     docker/pgconsul/cleanup_stale_postmaster_pid.sh \
-     /usr/local/bin/
+COPY docker/pgconsul/cleanup_stale_postmaster_pid.sh /usr/local/bin/
 
 RUN chmod 600 /etc/archive.passwd /var/lib/postgresql/.pgpass /root/.pgpass && \
     chmod 755 /usr/bin/promote /usr/local/bin/setup.sh /usr/local/bin/gen_rec_conf.sh && \

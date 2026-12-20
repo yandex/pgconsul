@@ -19,8 +19,6 @@ Feature: Check WAL archiving works correctly
                     primary_switch_checks: 3
                     min_failover_timeout: 60
                     primary_unavailability_timeout: 2
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
             postgresql.conf:
                 archive_command: '/bin/true'
         """

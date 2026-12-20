@@ -20,8 +20,6 @@ Feature: Check not HA hosts
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     recovery_timeout: 10
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_without_slot.sh %m %p
         """
         Given a following cluster with "zookeeper" without replication slots
         """
@@ -68,8 +66,6 @@ Feature: Check not HA hosts
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     recovery_timeout: 10
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_without_slot.sh %m %p
         """
         Given a following cluster with "zookeeper" without replication slots
         """
@@ -117,8 +113,6 @@ Feature: Check not HA hosts
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     recovery_timeout: 30
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_without_slot.sh %m %p
         """
         Given a following cluster with "zookeeper" without replication slots
         """
@@ -164,8 +158,6 @@ Feature: Check not HA hosts
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     recovery_timeout: 30
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_without_slot.sh %m %p
         """
         Given a following cluster with "zookeeper" without replication slots
         """
@@ -214,8 +206,6 @@ Feature: Check not HA hosts
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     recovery_timeout: 30
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_without_slot.sh %m %p
             postgresql.conf:
                 wal_sender_timeout: '2s'
                 wal_receiver_timeout: '2s'
@@ -264,8 +254,6 @@ Feature: Check not HA hosts
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     recovery_timeout: 30
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_without_slot.sh %m %p
         """
         Given a following cluster with "zookeeper" without replication slots
         """
@@ -319,8 +307,6 @@ Feature: Check not HA hosts
                     primary_switch_checks: 1
                     min_failover_timeout: 1
                     recovery_timeout: 30
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_without_slot.sh %m %p
         """
         Given a following cluster with "zookeeper" without replication slots
         """
@@ -379,8 +365,6 @@ Feature: Check not HA hosts
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     recovery_timeout: 30
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_without_slot.sh %m %p
         """
         Given a following cluster with "zookeeper" with replication slots
         """
