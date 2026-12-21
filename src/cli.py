@@ -5,6 +5,7 @@ Various utility functions:
     - Scheduled switchover
 """
 import argparse
+import difflib
 import functools
 import json
 import yaml
@@ -25,6 +26,33 @@ from . import helpers
 from . import utils
 from .types import ReplicaInfos
 from .exceptions import SwitchoverException, FailoverException, PostgresConnectionTimeout, ResetException
+
+
+MAINTENANCE_ACTIONS = {'enable': 'on', 'disable': 'off', 'get': 'show'}
+
+
+class ArgumentParser(argparse.ArgumentParser):
+    is_mnt = False
+
+    def parse_known_args(self, args=None, namespace=None):
+        args = list(sys.argv[1:] if args is None else args)
+        opts, remaining = super().parse_known_args(args, namespace)
+        if not self.is_mnt or remaining or opts.mode is None:
+            return opts, remaining
+        if args[0].startswith('-'):
+            self.error('action must precede its options')
+        return opts, remaining
+
+    def _check_value(self, action, value):
+        try:
+            super()._check_value(action, value)
+        except argparse.ArgumentError:
+            matches = difflib.get_close_matches(str(value), [str(choice) for choice in action.choices], n=1, cutoff=0.5)
+            kind = f"a valid value for '{action.option_strings[0]}'" if action.option_strings else f'a {self.prog} command'
+            message = f"{self.prog}: '{value}' is not {kind}. See '{self.prog} --help'.\n"
+            if matches:
+                message += f'\nThe most similar command is\n        {matches[0]}\n'
+            self.exit(2, message)
 
 
 class ParseHosts(argparse.Action):
@@ -150,7 +178,7 @@ def maintenance(opts, conf):
             zk.write_maintenance_status('disable')
             if opts.wait_all:
                 _wait_maintenance_disabled(zk, opts.timeout)
-        elif opts.mode == 'show':
+        elif opts.mode == 'get':
             val = zk.get_maintenance_status() or 'disable'
             print('{val}d'.format(val=val))
 
@@ -402,7 +430,7 @@ def parse_args():
     """
     Parse multiple commands.
     """
-    arg = argparse.ArgumentParser(
+    arg = ArgumentParser(
         description="""
         pgconsul utility
         """
@@ -456,21 +484,29 @@ def parse_args():
     )
     initzk_arg.set_defaults(action=initzk)
 
-    maintenance_arg = subarg.add_parser('maintenance', aliases=['maint'], help='maintenance mode')
-    maintenance_arg.add_argument(
-        '-m', '--mode', metavar='[enable, disable, show]', default='enable', help='Enable or disable maintenance mode'
+    maintenance_commands = {name: mode for mode, alias in MAINTENANCE_ACTIONS.items() for name in (alias, mode)}
+    mnt = subarg.add_parser(
+        'mnt', usage='%(prog)s [ACTION] [OPTIONS]', help='maintenance mode',
+        description='Enable (default), disable or show maintenance mode.',
     )
-    maintenance_arg.add_argument(
-        '-w',
-        '--wait_all',
-        help='Wait for all alive high-availability hosts finish entering/exiting maintenance mode',
-        action='store_true',
-        default=False,
-    )
-    maintenance_arg.add_argument(
-        '-t', '--timeout', help='Set timeout for maintenance command with --wait_all option', type=int, default=5 * 60
-    )
-    maintenance_arg.set_defaults(action=maintenance)
+    mnt.is_mnt = True
+    mnt.add_argument('mode', nargs='?', choices=maintenance_commands, help='Enable, disable or show maintenance mode')
+
+    legacy = subarg.add_parser('maintenance', aliases=['maint'], help='Deprecated: use mnt instead')
+    legacy.add_argument('-m', '--mode', choices=(*MAINTENANCE_ACTIONS, 'show'), help='Deprecated: use mnt [on|off|show] instead')
+    legacy.set_defaults(maintenance_deprecated=True)
+
+    for maintenance_arg in (mnt, legacy):
+        maintenance_arg.add_argument(
+            '-w',
+            '--wait_all',
+            help='Wait for all live HA hosts to enter or exit maintenance mode',
+            action='store_true',
+        )
+        maintenance_arg.add_argument(
+            '-t', '--timeout', help='Set timeout for maintenance command with --wait_all option', type=int, default=5 * 60
+        )
+        maintenance_arg.set_defaults(action=maintenance)
 
     restart_arg = subarg.add_parser('restart', help='restart local PostgreSQL in cluster maintenance mode')
     restart_arg.add_argument('service', choices=('postgresql', 'pg'), help='local PostgreSQL service')
@@ -572,7 +608,18 @@ def parse_args():
     reset_all_arg.set_defaults(action=reset_all)
 
     try:
-        return arg.parse_args()
+        opts = arg.parse_args()
     except ValueError as err:
         arg.exit(message='%s\n' % err)
         exit(1)
+    if opts.action is not maintenance:
+        return opts
+
+    opts.mode = 'enable' if opts.mode is None else maintenance_commands[opts.mode]
+    deprecated = getattr(opts, 'maintenance_deprecated', False)
+    if opts.wait_all and opts.mode != 'get' and (opts.timeout == 0 or opts.timeout < -1):
+        parser = legacy if deprecated else mnt
+        parser.error('expected a positive timeout or -1 with --wait_all')
+    if deprecated:
+        print(f"Deprecated: Use 'mnt {MAINTENANCE_ACTIONS[opts.mode]}' instead; keep all other options unchanged.", file=sys.stderr)
+    return opts
