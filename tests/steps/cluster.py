@@ -392,6 +392,21 @@ def step_container_with_config(context, cont_type, name):
     docker_config.pop('name', None)
     docker_config.pop('ports', None)
 
+    # Convert compose-style volumes (list of "host:container[:mode]" strings)
+    # to docker-py format (dict with absolute host paths).
+    if 'volumes' in docker_config and isinstance(docker_config['volumes'], list):
+        volume_dict = {}
+        for vol in docker_config['volumes']:
+            if ':' in vol:
+                parts = vol.split(':')
+                host = os.path.abspath(parts[0])
+                container = parts[1]
+                mode = parts[2] if len(parts) > 2 else 'rw'
+                volume_dict[host] = {'bind': container, 'mode': mode}
+            else:
+                volume_dict[vol] = {}
+        docker_config['volumes'] = volume_dict
+
     # Merge environment from config (e.g. for woodpecker PGHOST)
     env_config = conf.pop('environment', None) or context.config.get(cont_type, {}).get('environment')
     if env_config:
