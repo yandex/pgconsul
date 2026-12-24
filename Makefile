@@ -55,7 +55,10 @@ install_pgconsul:
                | xargs sed -i -e 's|$(INSTALL_DIR)|/opt/yandex/pgconsul|' \
                || true
 
-build:
+# ---------------------------------------------------------------------------
+# Docker images
+# ---------------------------------------------------------------------------
+build_images:
 	docker build -t $(BASE_IMAGE) -f docker/base/Dockerfile . \
 		--build-arg PG_MAJOR=$(PG_MAJOR) \
 		--build-arg ZK_VERSION=$(ZK_VERSION) \
@@ -67,6 +70,7 @@ build:
 	docker build -t $(JEPSEN_IMAGE) -f docker/jepsen/Dockerfile .
 	docker build -t $(FAULTSTORM_IMAGE) -f docker/faultstorm/Dockerfile .
 
+
 build_package:
 	docker build -f ./docker/dpkg/Dockerfile . --tag pgconsul_package_build:1.0 && docker run -e VERSION=$(BUILD_VERSION) -e BUILD_NUMBER=$(BUILD_NUM) pgconsul_package_build:1.0
 
@@ -74,7 +78,9 @@ up:
 	docker compose -p $(PROJECT) up
 
 down:
-	docker compose -p $(PROJECT) down --remove-orphans
+	docker rm -f postgresql1 postgresql2 postgresql3 postgresql4 postgresql5 \
+		zookeeper1 zookeeper2 zookeeper3 backup1 woodpecker 2>/dev/null || true
+	docker network rm pgconsul_net 2>/dev/null || true
 
 jepsen_test:
 	docker compose -p $(PROJECT) -f jepsen-compose.yml down --remove-orphans
@@ -83,7 +89,7 @@ jepsen_test:
 	(sleep 5; docker exec pgconsul_jepsen_1 /root/jepsen/run.sh >logs/jepsen.log 2>&1 && tail -n 4 logs/jepsen.log && ./docker/jepsen/save_logs.sh) || (./docker/jepsen/save_logs.sh && tail -n 18 logs/jepsen.log && exit 1)
 	docker compose -p $(PROJECT) -f jepsen-compose.yml down
 
-check_test: build
+check_test:
 	PROJECT=$(PROJECT) \
 	PGCONSUL_IMAGE=$(PGCONSUL_IMAGE) \
 	PG_MAJOR=$(PG_MAJOR) \
@@ -158,13 +164,13 @@ faultstorm_test:
 faultstorm_cleanup:
 	docker compose -p $(PROJECT) -f faultstorm-compose.yml down
 
-faultstorm: build faultstorm_up faultstorm_behave faultstorm_test faultstorm_cleanup
+faultstorm: build_images faultstorm_up faultstorm_behave faultstorm_test faultstorm_cleanup
 
-check: build check_test
+check: build_images check_test
 
-check_unstoppable: build check_test_unstoppable
+check_unstoppable: build_images check_test_unstoppable
 
-check-world: clean build check_test jepsen faultstorm
+check-world: clean build_images check_test jepsen_test faultstorm_test
 
 mypy:
 	tox -e mypy

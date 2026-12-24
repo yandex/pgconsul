@@ -14,28 +14,29 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Build images
-        run: make build_behave_images
+        run: make build_images
 
       - name: Save images
         run: |
           docker save \
-            pgconsul:behave \
-            pgconsul-zookeeper1 \
-            pgconsul-zookeeper2 \
-            pgconsul-zookeeper3 \
-            pgconsul-backup1 \
-            pgconsul-woodpecker \
-            | gzip -1 > behave-images.tar.gz
+            pgconsul:base \
+            pgconsul:pgconsul \
+            pgconsul:zookeeper \
+            pgconsul:backup \
+            pgconsul:woodpecker \
+            pgconsul:jepsen \
+            pgconsul:faultstorm \
+            | gzip -1 > pgconsul-images.tar.gz
 
       - uses: actions/upload-artifact@v7
         with:
-          name: behave-images
-          path: behave-images.tar.gz
+          name: pgconsul-images
+          path: pgconsul-images.tar.gz
           compression-level: 0
           retention-days: 1
 
   test:
-    name: behave
+    name: behave ${{ matrix.feature }}
     runs-on: ubuntu-22.04
     needs: build-images
     strategy:
@@ -77,11 +78,13 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+
+      - uses: actions/download-artifact@v7
         with:
-          name: behave-images
+          name: pgconsul-images
+
       - name: Load images
-        run: gzip -dc behave-images.tar.gz | docker load
+        run: gzip -dc pgconsul-images.tar.gz | docker load
 
       - name: Setup Python
         uses: actions/setup-python@v7
