@@ -1,4 +1,4 @@
-.PHONY: clean all baseimage ensure_baseimage
+.PHONY: clean all
 
 PG_MAJOR=14
 ZK_VERSION=3.9.7
@@ -55,18 +55,11 @@ install_pgconsul:
                | xargs sed -i -e 's|$(INSTALL_DIR)|/opt/yandex/pgconsul|' \
                || true
 
-# Heavy and rarely changing image: PostgreSQL, ZooKeeper, jepsen and faultstorm
-# dependencies, pgconsul virtualenv, TLS material of the test stand.
-baseimage:
+build:
 	docker build -t $(BASE_IMAGE) -f docker/base/Dockerfile . \
 		--build-arg PG_MAJOR=$(PG_MAJOR) \
 		--build-arg ZK_VERSION=$(ZK_VERSION) \
 		--label pgconsul_tests
-
-ensure_baseimage:
-	docker image inspect $(BASE_IMAGE) >/dev/null 2>&1 || $(MAKE) baseimage
-
-build: ensure_baseimage
 	docker build -t $(PGCONSUL_IMAGE) -f docker/pgconsul/Dockerfile .
 	docker build -t $(ZOOKEEPER_IMAGE) -f docker/zookeeper/Dockerfile .
 	docker build -t $(BACKUP_IMAGE) -f docker/backup/Dockerfile .
