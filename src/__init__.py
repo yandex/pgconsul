@@ -64,7 +64,6 @@ def read_config(filename=None, options=None):
             'pooler_conn_timeout': 1,
             'stream_from': None,
             'autofailover': 'yes',
-            'do_consecutive_primary_switch': 'no',
             'quorum_commit': 'no',
             'use_lwaldump': 'no',
             'zk_connect_max_delay': 60,
@@ -105,8 +104,6 @@ def read_config(filename=None, options=None):
             'min_failover_timeout': 3600,
             'allow_potential_data_loss': 'no',
             'recovery_timeout': 60,
-            'can_delayed': 'no',
-            'primary_switch_restart': 'yes',
             'primary_switch_disable_archive_restore': 'yes',
             'close_detached_after': 300,
             # How long to wait for walreceiver to actually stop after emptying primary_conninfo + reload.

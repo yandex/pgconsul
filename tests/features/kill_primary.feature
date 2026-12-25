@@ -2,7 +2,7 @@ Feature: Destroy primary in various scenarios
 
 
     @failover
-    Scenario: Destroy primary on 2-hosts cluster with primary_switch_restart = no
+    Scenario: Destroy primary in a two-host cluster
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
@@ -19,7 +19,6 @@ Feature: Destroy primary in various scenarios
                     primary_switch_checks: 1
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
-                    primary_switch_restart: no
                 commands:
                     generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
         """
@@ -45,7 +44,7 @@ Feature: Destroy primary in various scenarios
 
 
     @failover
-    Scenario: Destroy primary one by one with primary_switch_restart = no
+    Scenario: Destroy successive primaries
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
@@ -62,7 +61,6 @@ Feature: Destroy primary in various scenarios
                     primary_switch_checks: 1
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
-                    primary_switch_restart: no
                 commands:
                     generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
         """
@@ -105,7 +103,7 @@ Feature: Destroy primary in various scenarios
 
 
     @failover @focus
-    Scenario Outline: Destroy primary with primary_switch_restart = <primary_switch_restart>
+    Scenario Outline: The old primary rejoins as a replica after failover
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
@@ -122,7 +120,6 @@ Feature: Destroy primary in various scenarios
                     primary_switch_checks: 1
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
-                    primary_switch_restart: <primary_switch_restart>
                 commands:
                     generate_recovery_conf: /usr/local/bin/gen_rec_conf_<with_slots>_slot.sh %m %p
         """
@@ -169,15 +166,11 @@ Feature: Destroy primary in various scenarios
         Then postgresql in container "postgresql1" was rewinded
 
     Examples: synchronous replication <with_slots> slots, <destroy>/<repair>
-        | destroy                 | repair             | with_slots | use_slots | primary_switch_restart |
-        | stop                    | start              | without    | no        | yes                    |
-        | stop                    | start              | with       | yes       | yes                    |
-        | disconnect from network | connect to network | without    | no        | yes                    |
-        | disconnect from network | connect to network | with       | yes       | yes                    |
-        | stop                    | start              | without    | no        | no                     |
-        | stop                    | start              | with       | yes       | no                     |
-        | disconnect from network | connect to network | without    | no        | no                     |
-        | disconnect from network | connect to network | with       | yes       | no                     |
+        | destroy                 | repair             | with_slots | use_slots |
+        | stop                    | start              | without    | no        |
+        | stop                    | start              | with       | yes       |
+        | disconnect from network | connect to network | without    | no        |
+        | disconnect from network | connect to network | with       | yes       |
 
 
     @failover_archive
@@ -199,7 +192,6 @@ Feature: Destroy primary in various scenarios
                     primary_switch_checks: 3
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
-                    primary_switch_restart: 'no'
                     recovery_timeout: 20
                 commands:
                     generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
