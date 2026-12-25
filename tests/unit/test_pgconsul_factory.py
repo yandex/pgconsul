@@ -29,7 +29,6 @@ def _full_config(**section_overrides) -> RawConfigParser:
         'switchover_rollback_timeout': '60.0',
         'max_rewind_retries': '3',
         'election_timeout': '10',
-        'do_consecutive_primary_switch': 'no',
         'max_allowed_switchover_lag_ms': '1000',
         'zk_session_timeout': 3.0,
     }
@@ -39,10 +38,8 @@ def _full_config(**section_overrides) -> RawConfigParser:
         'close_detached_after': '0.0',
         'start_pooler': 'yes',
         'recovery_timeout': '30.0',
-        'can_delayed': 'no',
         'primary_switch_disable_archive_restore': 'no',
         'primary_switch_checks': '3',
-        'primary_switch_restart': 'no',
         'primary_unavailability_timeout': '60.0',
         'walreceiver_disable_timeout': '10.0',
         'min_failover_timeout': '3600.0',
@@ -95,16 +92,13 @@ class TestBuildPgconsulConfig:
         assert cfg.switchover_rollback_timeout == 60.0
         assert cfg.max_rewind_retries == 3
         assert cfg.election_timeout == 10
-        assert cfg.do_consecutive_primary_switch is False
         assert cfg.max_allowed_switchover_lag_ms == 1000
         assert cfg.allow_potential_data_loss is False
         assert cfg.close_detached_after == 0.0
         assert cfg.start_pooler is True
         assert cfg.recovery_timeout == 30.0
-        assert cfg.can_delayed is False
         assert cfg.primary_switch_disable_archive_restore is False
         assert cfg.primary_switch_checks == 3
-        assert cfg.primary_switch_restart is False
         assert cfg.primary_unavailability_timeout == 60.0
         assert cfg.walreceiver_disable_timeout == 10.0
         assert cfg.min_failover_timeout == 3600.0

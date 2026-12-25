@@ -49,17 +49,14 @@ class PgconsulConfig:
     switchover_rollback_timeout: float
     max_rewind_retries: int
     election_timeout: int
-    do_consecutive_primary_switch: bool
     max_allowed_switchover_lag_ms: int
     # [replica]
     allow_potential_data_loss: bool
     close_detached_after: float
     start_pooler: bool
     recovery_timeout: float
-    can_delayed: bool
     primary_switch_disable_archive_restore: bool
     primary_switch_checks: int
-    primary_switch_restart: bool
     primary_unavailability_timeout: float
     walreceiver_disable_timeout: float
     min_failover_timeout: float
@@ -744,7 +741,6 @@ class Pgconsul:
         self.remove_stale_operation(my_hostname)
         self.write_host_stat(my_hostname, db_state)
         stream_from = self.config.stream_from
-        can_delayed = self.config.can_delayed
         replics_info = self.get_replics_info(zk_state) or []
         streaming = self._get_streaming_replica_from_replics_info(
             my_hostname, replics_info
@@ -769,7 +765,7 @@ class Pgconsul:
             self._acquire_replication_source_slot_lock(current_primary)
         if streaming:
             self._acquire_replication_source_slot_lock(stream_from)
-        elif not can_delayed:
+        else:
             logging.warning('Seems that we are not really streaming WAL from %s.', stream_from)
             self._replication_manager.leave_sync_group()
             replication_source_is_dead = self.db.is_host_unreachable(primary=stream_from, check_primary=False)
@@ -1195,44 +1191,25 @@ class Pgconsul:
     def _is_simple_primary_switch_tried(self):
         return self.zk.get_simple_primary_switch_tried(get_hostname())
 
-    def _try_simple_primary_switch_with_lock(self, *args, **kwargs):
-        if not self.config.do_consecutive_primary_switch:
-            return self._simple_primary_switch(*args, **kwargs)
-        lock_holder = self.zk.get_current_lock_holder(self.zk.PRIMARY_SWITCH_LOCK_PATH)
-        if (
-            lock_holder is None and not self.zk.try_acquire_lock(self.zk.PRIMARY_SWITCH_LOCK_PATH)
-        ) or lock_holder != helpers.get_hostname():
-            return True
-        result = self._simple_primary_switch(*args, **kwargs)
-        self.zk.release_lock(self.zk.PRIMARY_SWITCH_LOCK_PATH)
-        return result
-
     def _simple_primary_switch(self, limit, new_primary, is_dead):
         primary_switch_checks = self.config.primary_switch_checks
-        need_restart = self.config.primary_switch_restart
 
         logging.info('Starting simple primary switch to {}'.format(new_primary))
         if self.checks.primary_switch >= primary_switch_checks:
             self._set_simple_primary_switch_try()
-
-        if need_restart and not is_dead and self.stop_postgresql(timeout=limit) != 0:
-            logging.error('Could not stop PostgreSQL. Will retry.')
-            self._reset_simple_primary_switch_try()
-            return True
 
         if self.db.recovery_conf('create', new_primary) != 0:
             logging.error('Could not generate recovery.conf. Will retry.')
             self._reset_simple_primary_switch_try()
             return True
 
-        if not is_dead and not need_restart:
+        if not is_dead:
             if not self.db.reload():
                 logging.error('Could not reload PostgreSQL. Skipping it.')
             logging.debug('ACTION. Ensuring WAL replaying from {}'.format(new_primary))
             self.db.ensure_replaying_wal()
-        else:
-            if self.db.start_postgresql() != 0:
-                logging.error('Could not start PostgreSQL. Skipping it.')
+        elif self.db.start_postgresql() != 0:
+            logging.error('Could not start PostgreSQL. Skipping it.')
 
         logging.debug('Waiting for recovery and archive recovery')
         if self._wait_for_recovery(new_primary, limit):
@@ -1372,14 +1349,7 @@ class Pgconsul:
         if not state:
             return None
 
-        #
-        # If we are alive replica, we should first try an easy way:
-        # stop PostgreSQL, regenerate recovery.conf, start PostgreSQL
-        # and wait for recovery to finish. If last fails within
-        # a reasonable time, we should go a way harder (see below).
-        # Simple primary switch will not work if we were promoting or
-        # rewinding and failed. So only hard way possible in this case.
-        #
+        # An interrupted promotion or rewind makes a simple switch unsafe.
         last_op = self.zk.noexcept_get('%s/%s/op' % (self.zk.MEMBERS_PATH, helpers.get_hostname()))
         tried = self._is_simple_primary_switch_tried()
         if force_rewind or role == 'primary' or helpers.is_op_destructive(last_op) or tried:
@@ -1389,7 +1359,7 @@ class Pgconsul:
             )
         else:
             logging.info('Trying to do a simple primary switch: {}'.format(new_primary))
-            result = self._try_simple_primary_switch_with_lock(limit, new_primary, is_dead)
+            result = self._simple_primary_switch(limit, new_primary, is_dead)
             if not result:
                 logging.error('ACTION-FAILED. Could not simple switch to primary: %s, attempts: %s',
                     new_primary, self.checks.primary_switch)
@@ -2151,17 +2121,14 @@ def build_pgconsul_config(config: RawConfigParser) -> PgconsulConfig:
         switchover_rollback_timeout=config.getfloat('global', 'switchover_rollback_timeout'),
         max_rewind_retries=config.getint('global', 'max_rewind_retries'),
         election_timeout=config.getint('global', 'election_timeout'),
-        do_consecutive_primary_switch=config.getboolean('global', 'do_consecutive_primary_switch'),
         max_allowed_switchover_lag_ms=config.getint('global', 'max_allowed_switchover_lag_ms'),
         # [replica]
         allow_potential_data_loss=config.getboolean('replica', 'allow_potential_data_loss'),
         close_detached_after=config.getfloat('replica', 'close_detached_after'),
         start_pooler=config.getboolean('replica', 'start_pooler'),
         recovery_timeout=config.getfloat('replica', 'recovery_timeout'),
-        can_delayed=config.getboolean('replica', 'can_delayed'),
         primary_switch_disable_archive_restore=config.getboolean('replica', 'primary_switch_disable_archive_restore'),
         primary_switch_checks=config.getint('replica', 'primary_switch_checks'),
-        primary_switch_restart=config.getboolean('replica', 'primary_switch_restart'),
         primary_unavailability_timeout=config.getfloat('replica', 'primary_unavailability_timeout'),
         walreceiver_disable_timeout=config.getfloat('replica', 'walreceiver_disable_timeout'),
         min_failover_timeout=config.getfloat('replica', 'min_failover_timeout'),
