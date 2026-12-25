@@ -98,7 +98,12 @@ def zookeeper(zk_transport):
     client = zk_transport
     client.lock_version.return_value = None
     client.get.side_effect = data.get
-    client.write.side_effect = lambda path, value, **kwargs: data.__setitem__(path, value)
+
+    def write(path, value, **kwargs):
+        data[path] = value
+        return True
+
+    client.write.side_effect = write
     client.ensure_path.return_value = True
     client.exists.side_effect = lambda path: path in data
     client.get_children.return_value = []
@@ -285,7 +290,7 @@ def test_host_stat_does_not_turn_unknown_replicas_into_empty_publication(legacy,
     data[receiver_path] = '{"status":"streaming"}'
     consul.write_host_stat('host1', DbState.from_dict({**legacy, 'wal_receiver': None}))
     assert json.loads(data[replicas_path]) == ([] if publish else [{'application_name': 'existing'}])
-    assert json.loads(data[receiver_path]) == {'status': 'streaming'}
+    assert json.loads(data[receiver_path]) is None
 
 
 @pytest.mark.parametrize('legacy, publish, ssn', [

@@ -10,12 +10,15 @@ import logging
 from functools import partial
 import os
 import re
+import shlex
 import signal
 import selectors
 import socket
 import struct
+import subprocess
+import tempfile
 import time
-from typing import Callable
+from typing import Callable, Literal
 
 import psycopg2
 from psycopg2.sql import SQL, Identifier
@@ -40,9 +43,27 @@ TRANSIENT_ERRORS = {
 psycopg2.extensions.register_type(DEC2INT_TYPE)
 
 
-def _lsn_parts(lsn: str) -> tuple[int, int]:
+def lsn_value(lsn: str) -> int:
     high, low = lsn.split('/')
-    return int(high, 16), int(low, 16)
+    return (int(high, 16) << 32) + int(low, 16)
+
+
+def _timeline_forks(history: str, timeline: int) -> dict[int, int] | None:
+    """Only a complete history can establish that a timeline is missing."""
+    forks: dict[int, int] = {}
+    previous_timeline = previous_lsn = 0
+    for line in history.splitlines():
+        if not line.strip() or line.lstrip().startswith('#'):
+            continue
+        fields = line.split(None, 2)
+        if len(fields) < 2 or not fields[0].isdecimal() or not re.fullmatch(r'[0-9A-Fa-f]{1,8}/[0-9A-Fa-f]{1,8}', fields[1]):
+            return None
+        parent, fork = int(fields[0]), lsn_value(fields[1])
+        if not previous_timeline < parent < timeline or fork < previous_lsn:
+            return None
+        forks[parent] = fork
+        previous_timeline, previous_lsn = parent, fork
+    return forks if 1 in forks else None
 
 
 def _get_names(cur):
@@ -55,13 +76,15 @@ def _plain_format(cur):
         yield dict(zip(names, tuple(row)))
 
 
-def wait_async_operation(conn, deadline: float) -> None:
-    """Drive an asynchronous libpq operation until completion or deadline."""
+def wait_async_operation(conn, deadline: float, *, send_only: bool = False) -> None:
+    """Wait for completion, or just flush the query when send_only is set."""
     while True:
         state = conn.poll()
         if state == psycopg2.extensions.POLL_OK:
             return
         if state == psycopg2.extensions.POLL_READ:
+            if send_only:
+                return
             events = selectors.EVENT_READ
         elif state == psycopg2.extensions.POLL_WRITE:
             events = selectors.EVENT_WRITE
@@ -105,7 +128,14 @@ class Postgres(object):
     """
 
     DISABLED_ARCHIVE_COMMAND = '/bin/false'
-    DISABLED_RESTORE_COMMAND = '/bin/false'
+    RESTORE_STATUS_FILE = '.pgconsul_wal_restore'
+    # File presence enables monitoring even before SQL is available.
+    # Atomic rename keeps the segment and mtime from the same restore attempt.
+    RESTORE_PREFIX = (
+        f'if [ -f {RESTORE_STATUS_FILE} ]; then case "%f" in *.history) ;; '
+        f'*) echo "%f" > {RESTORE_STATUS_FILE}.tmp && mv -f {RESTORE_STATUS_FILE}.tmp {RESTORE_STATUS_FILE} ;; esac; fi; '
+    )
+    DISABLED_RESTORE_COMMAND = RESTORE_PREFIX + 'false'
     LOCAL_CONNECT_TIMEOUT_INITIAL = 1
     LOCAL_CONNECT_TIMEOUT_MAX = 10
 
@@ -119,6 +149,8 @@ class Postgres(object):
         # pg is either running or stopped, not starting or stopping
         self.terminal_state: bool = True
         self._conn_timeout_count = 0
+        self._rewind_source_checkpoint: tuple[str, int] | None = None
+        self._postgres_options: tuple[str, list[str]] | None = None
         self._base_conn_string = self._strip_connect_timeout(config.conn_string)
         self._offline_detect_pgdata()
         self.reconnect()
@@ -538,7 +570,7 @@ class Postgres(object):
         """
         query = """SELECT pid, status, slot_name,
                    COALESCE(1000*EXTRACT(epoch FROM last_msg_receipt_time), 0)::bigint AS last_msg_receipt_time_msec,
-                   conninfo FROM pg_stat_wal_receiver"""
+                   conninfo, sender_host FROM pg_stat_wal_receiver"""
         result = self._get(query)
         if result:
             return WalReceiverInfo.from_dict(result[0])
@@ -610,39 +642,92 @@ class Postgres(object):
         cur = self._exec_query('SELECT pid FROM pg_stat_wal_receiver WHERE status = \'streaming\'')
         return bool(cur.fetchall())
 
-    def replayed_past_fork(self, primary_tli: int | None) -> bool:
-        if not primary_tli or primary_tli <= 1:
-            return False
-
-        path = os.path.join(self.pgdata, 'pg_wal', f'{primary_tli:08X}.history')
+    @contextlib.contextmanager
+    def _remote_cursor(self, hostname: str, deadline: float, *, replication: bool = False):
+        options = {'replication': 'true'} if replication else {}
         try:
-            with open(path, encoding='ascii', errors='replace') as history:
-                # Read the required recovery LSN and its timeline together. A checkpoint
-                # timeline can still be old after replay has crossed onto the new timeline.
-                with contextlib.closing(self._exec_query("""
-                    SELECT min_recovery_end_timeline, min_recovery_end_lsn
-                    FROM pg_catalog.pg_control_recovery()
-                    WHERE pg_catalog.pg_is_in_recovery()
-                      AND min_recovery_end_timeline > 0 AND min_recovery_end_timeline < %(primary_tli)s
-                """, primary_tli=primary_tli)) as cursor:
-                    recovery = cursor.fetchone()
-                if not recovery:
-                    return False
-                tli, lsn = recovery
-                for line in history:
-                    fields = line.split(None, 2)
-                    if len(fields) < 2 or fields[0] != str(tli):
-                        continue
-                    fork = fields[1]
-                    if re.fullmatch(r'[0-9A-Fa-f]{1,8}/[0-9A-Fa-f]{1,8}', fork) and _lsn_parts(lsn) > _lsn_parts(fork):
-                        logging.warning('Recovery point %s on timeline %s is past fork %s in %s', lsn, tli, fork, path)
-                        return True
-                    return False
-        except FileNotFoundError:
-            pass  # The new timeline history may still be in transit.
-        except (OSError, psycopg2.Error) as exc:
-            logging.warning('Could not check the recovery point against %s: %s', path, exc)
-        return False
+            conn = psycopg2.connect(f'{self.config.append_primary_conn_string} host={hostname}', async_=True, **options)
+            with contextlib.closing(conn):
+                wait_async_operation(conn, deadline)
+                with contextlib.closing(conn.cursor()) as cursor:
+                    yield cursor
+        except (psycopg2.OperationalError, TimeoutError) as exc:
+            raise PostgresConnectionError(f'Could not query WAL source {hostname}: {exc}') from exc
+
+    @staticmethod
+    def _identify_system(cursor, deadline: float) -> tuple[int, int]:
+        cursor.execute('IDENTIFY_SYSTEM')
+        wait_async_operation(cursor.connection, deadline)
+        _, timeline, position, _ = cursor.fetchone()
+        return int(timeline), lsn_value(position)
+
+    def get_source_wal_position(self, hostname: str) -> tuple[int, int]:
+        deadline = time.monotonic() + self.config.iteration_timeout
+        with self._remote_cursor(hostname, deadline, replication=True) as cursor:
+            return self._identify_system(cursor, deadline)
+
+    def check_recovery_point(
+        self, hostname: str, *, need_lsn: bool = False, leader_timeline: int | None = None,
+    ) -> tuple[bool, int | None]:
+        """Return confirmed divergence and the source LSN if safe to compare."""
+        # A checkpoint or receiver timeline can differ from the timeline of applied WAL.
+        with contextlib.closing(self._exec_query('''
+            SELECT min_recovery_end_timeline, min_recovery_end_lsn
+            FROM pg_catalog.pg_control_recovery()
+            WHERE pg_catalog.pg_is_in_recovery() AND min_recovery_end_timeline > 0
+        ''')) as cursor:
+            recovery_point = cursor.fetchone()
+        if not recovery_point:
+            return False, self.get_source_wal_position(hostname)[1] if need_lsn else None
+        local_timeline, local_lsn = recovery_point
+
+        deadline = time.monotonic() + self.config.iteration_timeout
+        with self._remote_cursor(hostname, deadline, replication=True) as cursor:
+            timeline, source_lsn = self._identify_system(cursor, deadline)
+            if local_timeline == timeline:
+                return False, source_lsn
+            if local_timeline > timeline:
+                # A cascading source may still be catching up to the new timeline.
+                if timeline != leader_timeline:
+                    return False, None
+                return True, source_lsn
+            cursor.execute(f'TIMELINE_HISTORY {timeline}')
+            wait_async_operation(cursor.connection, deadline)
+            _, content = cursor.fetchone()
+
+        history = content if isinstance(content, str) else bytes(content).decode('ascii', errors='replace')
+        forks = _timeline_forks(history, timeline)
+        if forks is None:
+            logging.warning('Invalid history for timeline %s on %s', timeline, hostname)
+            return False, None
+        fork = forks.get(local_timeline)
+        diverged = fork is None or lsn_value(local_lsn) > fork
+        if diverged:
+            logging.warning('Recovery point %s on timeline %s diverges from %s on timeline %s', local_lsn, local_timeline, hostname, timeline)
+        return diverged, source_lsn
+
+    def prepare_rewind_source(self, hostname: str) -> bool:
+        deadline = time.monotonic() + self.config.iteration_timeout
+        with self._remote_cursor(hostname, deadline) as cursor:
+            if cursor.connection.server_version >= 160000:
+                return True
+            cursor.execute('SELECT timeline_id, pg_is_in_recovery() FROM pg_control_checkpoint()')
+            wait_async_operation(cursor.connection, deadline)
+            checkpoint_timeline, in_recovery = cursor.fetchone()
+
+            actual_timeline, _ = self.get_source_wal_position(hostname)
+            if checkpoint_timeline == actual_timeline:
+                return True
+            key = (hostname, actual_timeline)
+            if in_recovery or self._rewind_source_checkpoint == key:
+                return False
+
+            logging.info('Requesting a checkpoint on %s for timeline %s', hostname, actual_timeline)
+            cursor.execute('CHECKPOINT')
+            # The next iteration checks the checkpoint timeline independently.
+            wait_async_operation(cursor.connection, deadline, send_only=True)
+            self._rewind_source_checkpoint = key
+            return False
 
     def is_ready_for_pg_rewind(self):
         """
@@ -679,6 +764,17 @@ class Postgres(object):
         primary_fqdn = helpers.extract_host(self._get_param_value('primary_conninfo'))
         logging.debug('Primary FQDN: %s', primary_fqdn)
         return primary_fqdn or self.recovery_conf('get_primary')
+
+    def get_configured_primary_fqdn(self) -> str | None:
+        return helpers.extract_host(self._get_param_value('primary_conninfo'))
+
+    def repoint_replica_to(self, hostname: str) -> bool | None:
+        """Return the reload result, or None if generating recovery.conf failed."""
+        if self.recovery_conf('create', hostname) != 0:
+            return None
+        self._exec_query('ALTER SYSTEM RESET primary_conninfo')
+        self._exec_query('ALTER SYSTEM RESET primary_slot_name')
+        return self.reload()
 
     def recovery_conf(self, action, primary_host=None) -> str | None:
         """
@@ -844,14 +940,13 @@ class Postgres(object):
         result = self._cmd_manager.get_pooler_status()
         return bool(result)
 
-    def do_rewind(self, primary_host):
-        """
-        Run pg_rewind on localhost against primary_host
-        """
-        # pg_rewind --restore-target-wal needs the target's archive restore command.
+    def request_rewind(self, primary_host: str) -> None:
         if not self.reset_wal_sources_stopped():
-            logging.error('Could not reset WAL source settings before rewind. Will retry.')
-            return 1
+            return
+
+        # pg_rewind can remove postmaster.opts before the next standby start.
+        with contextlib.suppress(OSError, ValueError):
+            self._local_postgres_command()
 
         if self.config.use_replication_slots:
             #
@@ -864,15 +959,22 @@ class Postgres(object):
                 logging.warning('Could not backup replication slots before rewinding. Skipping it.')
 
         logging.info('ACTION. Starting pg_rewind')
-        res = self._cmd_manager.rewind(self.pgdata, primary_host)
+        self._cmd_manager.request_rewind(self.pgdata, primary_host)
 
-        if self.config.use_replication_slots and res == 0:
-            if os.path.exists('/tmp/pgconsul_replslots_backup'):
-                try:
-                    helpers.backup_dir('/tmp/pgconsul_replslots_backup', '%s/pg_replslot' % self.pgdata)
-                except Exception:
-                    logging.warning('Could not restore replication slots after rewinding. Skipping it.')
-        return res
+    def poll_rewind(self, *, wait: bool = False) -> Literal['running', 'succeeded', 'failed'] | None:
+        result = self._cmd_manager.poll_rewind(wait=wait)
+        if result is None or isinstance(result, str):
+            return result
+        pgdata, status = result
+        if status:
+            return 'failed'
+
+        if self.config.use_replication_slots and os.path.exists('/tmp/pgconsul_replslots_backup'):
+            try:
+                helpers.backup_dir('/tmp/pgconsul_replslots_backup', '%s/pg_replslot' % pgdata)
+            except Exception:
+                logging.warning('Could not restore replication slots after rewinding. Skipping it.')
+        return 'succeeded'
 
     def _get_param_value(self, param):
         cursor = self._exec_query(f'SHOW {param}')
@@ -899,11 +1001,13 @@ class Postgres(object):
             await_func: Callable[[], bool] = partial(unequal, prev_value)
             await_message = f'{param} is reset after reload'
         else:
-            logging.info(f'ACTION. Setting {param} to {value} with ALTER SYSTEM')
+            # A wrapped restore_command may include archive credentials.
+            description = '<redacted>' if param == 'restore_command' else value
+            logging.info(f'ACTION. Setting {param} to {description} with ALTER SYSTEM')
             query = SQL("ALTER SYSTEM SET {param} TO %(value)s").format(param=Identifier(param))
             self._exec_query(query, value=value)
             await_func = equal
-            await_message = f'{param} is set to {value} after reload'
+            await_message = f'{param} is set to {description} after reload'
 
         reload_result = self._cmd_manager.reload_postgresql(self.pgdata)
         if reload_result:
@@ -944,8 +1048,7 @@ class Postgres(object):
             logging.info('ACTION. Archive command was disabled, enabling it')
             self.resume_archiving_wal()
             logging.info('WAL archiving enabled successfully')
-        config = self._get_postgresql_auto_conf()
-        if config.get('archive_command') == self.DISABLED_ARCHIVE_COMMAND:
+        if self._auto_conf_setting('archive_command') == self.DISABLED_ARCHIVE_COMMAND:
             logging.info('ACTION. Archive command was disabled in postgresql.auto.conf, resetting it')
             self.resume_archiving_wal()
             logging.info('WAL archiving enabled successfully (from auto.conf)')
@@ -957,78 +1060,135 @@ class Postgres(object):
         return self._alter_system_set_param('archive_command', reset=True)
 
     def stop_archiving_wal_stopped(self):
-        return self._alter_system_stopped('archive_command', self.DISABLED_ARCHIVE_COMMAND)
+        return self._edit_auto_conf_stopped({'archive_command': self.DISABLED_ARCHIVE_COMMAND})
 
     def stop_restoring_wal(self):
-        return self._alter_system_set_param('restore_command', self.DISABLED_RESTORE_COMMAND)
+        # Keep recording WAL requests even while archive restore is disabled.
+        disabled = self._get_param_value('restore_command') == self.DISABLED_RESTORE_COMMAND
+        if not disabled:
+            self.set_restore_monitor(False)
+        self.set_restore_monitor(True)
+        return disabled or self._alter_system_set_param('restore_command', self.DISABLED_RESTORE_COMMAND)
 
-    def reset_wal_sources_stopped(self):
-        return (self._alter_system_stopped('restore_command', None)
-                and self._alter_system_stopped('primary_conninfo', None)
-                and self._alter_system_stopped('primary_slot_name', None))
+    def set_restore_monitor(self, enabled: bool) -> None:
+        if not self.pgdata:
+            return
+        path = os.path.join(self.pgdata, self.RESTORE_STATUS_FILE)
+        if os.path.isfile(path) == enabled:
+            return
+        if not enabled:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(path)
+            return
+        # Repeated activation must preserve the last segment and its mtime.
+        try:
+            with open(path, 'x'):
+                pass
+        except FileExistsError:
+            pass
+        except OSError:
+            logging.warning('Could not enable archive restore monitoring', exc_info=True)
+
+    def archive_restore_status(self) -> tuple[str, int] | None:
+        with contextlib.suppress(OSError):
+            with open(os.path.join(self.pgdata, self.RESTORE_STATUS_FILE), 'rb') as marker:
+                segment = marker.readline().strip()
+                if re.fullmatch(rb'[0-9A-F]{24}', segment):
+                    return segment.decode('ascii'), os.fstat(marker.fileno()).st_mtime_ns
+        return None
+
+    def _auto_conf_setting(self, name: str) -> str | None:
+        path = os.path.join(self.pgdata, 'postgresql.auto.conf')
+        with contextlib.suppress(FileNotFoundError):
+            with open(path) as config:
+                for line in config:
+                    match = re.fullmatch(r"\s*" + name + r"\s*=\s*'(.*)'\s*", line)
+                    if match:
+                        return match[1].replace("''", "'").replace('\\\\', '\\')
+        return None
+
+    def _edit_auto_conf_stopped(self, settings: dict[str, str | None]) -> bool:
+        if not self.pgdata or not os.path.isfile(os.path.join(self.pgdata, 'PG_VERSION')):
+            logging.error('Cannot update postgresql.auto.conf without a PostgreSQL data directory')
+            return False
+        path = os.path.join(self.pgdata, 'postgresql.auto.conf')
+        try:
+            content: list[str] = []
+            with contextlib.suppress(FileNotFoundError):
+                with open(path) as config:
+                    content = [line for line in config if line.partition('=')[0].strip() not in settings]
+            with tempfile.NamedTemporaryFile(mode='w', dir=self.pgdata, delete=False) as config:
+                temporary_path = config.name
+                try:
+                    config.writelines(content)
+                    for name, value in settings.items():
+                        if value is not None:
+                            escaped = value.replace('\\', '\\\\').replace("'", "''")
+                            config.write(f"{name} = '{escaped}'\n")
+                    config.flush()
+                    os.fsync(config.fileno())
+                    os.replace(temporary_path, path)
+                finally:
+                    with contextlib.suppress(FileNotFoundError):
+                        os.unlink(temporary_path)
+        except OSError:
+            logging.exception('Could not update postgresql.auto.conf on stopped PostgreSQL')
+            return False
+        return True
+
+    def reset_wal_sources_stopped(self, *, disable_restore: bool = False) -> bool:
+        restore = self.DISABLED_RESTORE_COMMAND if disable_restore else None
+        if not self._edit_auto_conf_stopped({'primary_conninfo': None, 'primary_slot_name': None, 'restore_command': restore}):
+            return False
+        self.set_restore_monitor(False)
+        return True
+
+    def _local_postgres_command(self) -> list[str]:
+        try:
+            with open(os.path.join(self.pgdata, 'postmaster.opts')) as options:
+                command = shlex.split(options.read())
+        except FileNotFoundError:
+            if self._postgres_options and self._postgres_options[0] == self.pgdata:
+                return self._postgres_options[1]
+            raise
+        if not command:
+            raise ValueError('Empty postmaster.opts')
+        self._postgres_options = (self.pgdata, command)
+        return command
+
+    def prepare_startup_restore_monitor(self) -> None:
+        try:
+            command = subprocess.check_output(
+                [*self._local_postgres_command(), '-C', 'restore_command'], cwd=self.pgdata,
+                text=True, timeout=self.config.iteration_timeout,
+            ).rstrip('\n')
+        except (OSError, ValueError, subprocess.SubprocessError):
+            logging.warning('Could not read restore_command before PostgreSQL startup')
+            return
+        if command and not command.startswith(self.RESTORE_PREFIX):
+            self._edit_auto_conf_stopped({'restore_command': self.RESTORE_PREFIX + command})
 
     def resume_restoring_wal(self):
-        return self._alter_system_set_param('restore_command', reset=True)
+        # RESET can leave SHOW unchanged when the override matches postgresql.conf.
+        self._exec_query('ALTER SYSTEM RESET restore_command')
+        self.set_restore_monitor(False)
+        return self.reload()
 
-    def ensure_restoring_wal(self):
-        restore_command = self._get_param_value('restore_command')
-        if restore_command == self.DISABLED_RESTORE_COMMAND:
-            logging.info('ACTION. Restore command was disabled, enabling it')
+    def ensure_restoring_wal(self, *, monitor: bool = False) -> None:
+        command = self._get_param_value('restore_command')
+        # Only pgconsul overrides restore_command in postgresql.auto.conf.
+        override = self._auto_conf_setting('restore_command')
+        if self.DISABLED_RESTORE_COMMAND in (command, override) or (override is not None and not override.startswith(self.RESTORE_PREFIX)):
             self.resume_restoring_wal()
-
-    def _get_postgresql_auto_conf(self):
-        config = {}
-        current_file = os.path.join(self.pgdata, 'postgresql.auto.conf')
-        with open(current_file, 'r') as fobj:
-            for line in fobj:
-                if line.lstrip().startswith('#'):
-                    continue
-                key, value = line.rstrip('\n').split('=', maxsplit=1)
-                config[key.strip()] = value.lstrip().lstrip('\'').rstrip('\'')
-        return config
-
-    #
-    # We do it with writing to file and not with ALTER SYSTEM command since
-    # PostgreSQL is stopped when this method is called.
-    # We are not afraid of future rewriting postgresql.auto.conf with ALTER
-    # SYSTEM command since this change is temporary.
-    #
-    def _alter_system_stopped(self, param, set_value):
-        """
-        Set or reset param while PostgreSQL is stopped.
-        Method should be called only with stopped PostgreSQL.
-        """
-        try:
-            if set_value is None:
-                logging.info(f'ACTION. Resetting {param} in postgresql.auto.conf')
-            else:
-                logging.info(f'ACTION. Setting {param} to {set_value} in postgresql.auto.conf')
-            config = self._get_postgresql_auto_conf()
-            current_file = os.path.join(self.pgdata, 'postgresql.auto.conf')
-            new_file = os.path.join(self.pgdata, 'postgresql.auto.conf.new')
-            old_value = config.get(param)
-            if old_value == set_value:
-                logging.debug(f'Param {param} already has value {set_value} in postgresql.auto.conf')
-                return True
-            logging.debug(f'Changing {param} from {old_value} to {set_value} in postgresql.auto.conf')
-            if set_value is None:
-                del config[param]
-            else:
-                config[param] = set_value
-            try:
-                os.unlink(new_file)
-            except FileNotFoundError:
-                pass
-            with os.fdopen(os.open(new_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as fobj:
-                fobj.write('# Do not edit this file manually!\n')
-                fobj.write('# It will be overwritten by the ALTER SYSTEM command.\n')
-                for key, value in config.items():
-                    fobj.write(f'{key} = \'{value}\'\n')
-            os.replace(new_file, current_file)
-            return True
-        except Exception:
-            logging.exception('Error writing PostgreSQL config file')
-            return False
+            return
+        self.set_restore_monitor(bool(command) and monitor)
+        if not command or command.startswith(self.RESTORE_PREFIX) == monitor:
+            return
+        if monitor:
+            self._exec_query('ALTER SYSTEM SET restore_command TO %(command)s', command=self.RESTORE_PREFIX + command)
+            self.reload()
+        else:
+            self.resume_restoring_wal()
 
     def checkpoint(self, query=None):
         """Perform checkpoint.
@@ -1064,6 +1224,61 @@ class Postgres(object):
         """
         return self._cmd_manager.start_postgresql(timeout, self.pgdata)
 
+    def request_postgresql_start(self, timeout: float = 60) -> bool:
+        try:
+            self._cmd_manager.request_postgresql_start(timeout, self.pgdata)
+        except OSError:
+            logging.exception('Could not launch the PostgreSQL start command')
+            return False
+        return True
+
+    def postgresql_start_pending(self) -> bool:
+        return self._cmd_manager.postgresql_start_pending()
+
+    def request_postgresql_stop(self, timeout: float = 60) -> bool:
+        try:
+            self._cmd_manager.request_postgresql_stop(timeout, self.pgdata)
+        except OSError:
+            logging.exception('Could not launch the PostgreSQL stop command')
+            return False
+        return True
+
+    def poll_postgresql_stop(self) -> int | Literal['running'] | None:
+        return self._cmd_manager.poll_postgresql_stop()
+
+    def maintenance_pending(self) -> bool:
+        """Wait for PostgreSQL start and stop. HostRecovery handles pg_rewind separately."""
+        if self.postgresql_start_pending():
+            logging.info('Waiting for PostgreSQL start before confirming maintenance')
+            return True
+        # Switchover and resetup still need the stop result when normal iterations resume.
+        stop = self._cmd_manager.poll_postgresql_stop(consume=False)
+        # pg_ctl stop -W can exit before the postmaster has stopped.
+        if stop == 'running' or (stop == 0 and self.is_postgresql_running()):
+            logging.info('Waiting for PostgreSQL stop before confirming maintenance')
+            return True
+        return False
+
+    def startup_wal_segment(self) -> str | None:
+        try:
+            with open(os.path.join(self.pgdata, 'postmaster.pid')) as fobj:
+                postmaster_pid = int(fobj.readline())
+            processes = subprocess.check_output(['ps', '-axww', '-o', 'ppid=,command='], text=True, timeout=self.config.iteration_timeout)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+        for line in processes.splitlines():
+            fields = line.split(None, 1)
+            if len(fields) == 2 and fields[0] == str(postmaster_pid):
+                match = re.search(r'\bstartup recovering ([A-F0-9]{24})\b', fields[1])
+                if match:
+                    return match[1]
+        return None
+
+    def replay_lsn(self) -> int | None:
+        with contextlib.closing(self._exec_query('SELECT pg_last_wal_replay_lsn()')) as cursor:
+            lsn = cursor.fetchone()[0]
+        return lsn_value(lsn) if lsn is not None else None
+
     def get_postgresql_status(self):
         """
         Returns PG status on current host
@@ -1098,10 +1313,6 @@ class Postgres(object):
         return self._exec_query(
             'SELECT CASE WHEN pg_is_in_recovery() THEN pg_is_wal_replay_paused() ELSE false END;'
         ).fetchone()[0]
-
-    def ensure_replaying_wal(self):
-        self.enable_wal_receiver_if_disabled()
-        self.pg_wal_replay_resume()
 
     def _is_wal_receiver_stopped(self) -> bool:
         """
@@ -1143,29 +1354,9 @@ class Postgres(object):
             logging.exception(exc)
             return False
 
-    def enable_wal_receiver_if_disabled(self):
-        """
-        Enable walreceiver.
-        Applicable only for replicas.
-        """
-        if not self.is_wal_receiver_disabled():
-            logging.debug('walreceiver is not disabled, we do nothing here')
-            return
-
-        if 'primary' == self.role:
-            logging.warning('PostgreSQL is not in recovery. So we can not enable walreceiver.')
-            return
-
-        logging.info('ACTION. Enabling walreceiver')
-        self._alter_system_set_param('primary_conninfo', reset=True)
-        self.reload()
-
     def _wal_receiver_timeout(self) -> int:
         cursor = self._exec_query("SELECT setting::int/1000 from pg_settings where name = 'wal_receiver_timeout';")
         return int(cursor.fetchone()[0])
-
-    def is_wal_receiver_disabled(self) -> bool:
-        return self._get_param_value('primary_conninfo') == ''
 
     def _pg_wal_replay(self, pause_or_resume):
         logging.info('ACTION. WAL replay: %s', pause_or_resume)

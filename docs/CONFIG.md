@@ -62,7 +62,10 @@ use_replication_slots = yes
 # # %p is the full path to the recovery.conf file
 generate_recovery_conf = /usr/local/yandex/populate_recovery_conf.py -s -r -p %p %m
 
-# Maximum number pg_rewind retries. Once this number is reached, pgysnc sets a flag and aborts (see)
+# After this many failed pg_rewind attempts, pgconsul requests a rebuild via
+# .pgconsul_rewind_fail.flag in working_dir. Only the presence of the file matters.
+# The rebuild script clears the host's rewind operation in ZooKeeper and removes
+# the flag so pgconsul can resume normal iterations.
 max_rewind_retries = 3
 
 # Whether connection pooler is used as a standalone instance
@@ -114,9 +117,6 @@ overload_sessions_ratio = 75
 weekday_change_hours = 10-22
 weekend_change_hours = 0-0
 
-# Number of checks after which the old primary becomes a replica of the new primary.
-primary_switch_checks = 3
-
 # Delay in seconds before removing a replica from quorum after it loses the quorum lock in ZooKeeper.
 # Values: 0 (immediate removal, default), 1-120 (delayed removal).
 # Recommended: 30-60 seconds for protection against transient network issues.
@@ -130,16 +130,18 @@ failover_checks = 3
 # Whether to start connection pooler on the replica if no anomalies are detected.
 start_pooler = yes
 
-# Number of checks after which the replica will change the primary (replication source).
-primary_switch_checks = 5
-
 # Interval (sec) during which new failover attempts are not allowed. The counter is started after the last failover.
 min_failover_timeout = 3600
 
 # Allow a failover if a cluster has no synchronous replicas.
 allow_potential_data_loss = no
 
-# Cluster instance recovery timeout. Once the set threshold is reached, pg_rewind is started.
+# Seconds without progress in WAL replay, startup or archive restore.
+# Monitor archive requests after half this interval. Confirmed divergence triggers rewind immediately.
+# At timeout, a replica with SQL available and matching history needs a rebuild only if the source is ahead.
+# Without SQL, try pg_rewind first and give startup a fresh interval before requesting a rebuild.
+# If no postmaster appears after rewind, retry pg_start every min(recovery_timeout, 60) seconds.
+# Failed service commands alone do not trigger a rebuild.
 recovery_timeout = 60
 
 # Number of primary availability check retries via the PG protocol before a failover is run.
@@ -153,8 +155,10 @@ debug_wal_barrier_wait_file =
 
 [commands]
 # Keep all PostgreSQL lifecycle commands under the same service manager.
+# The daemon runs pg_start and pg_stop_nowait in the background.
+# The manual restart command waits for pg_stop and pg_start to finish.
 pg_start = sudo systemctl start postgresql-10
 pg_stop = sudo systemctl stop postgresql-10
-# Used for the first stop during switchover, before releasing the leader lock.
+# With %w in pg_stop, both stop commands are derived from it using -w and -W.
 pg_stop_nowait = sudo systemctl stop --no-block postgresql-10
 ```

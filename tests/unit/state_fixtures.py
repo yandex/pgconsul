@@ -78,11 +78,10 @@ def state_consul(state_cluster, tmp_path):
         use_replication_slots=False, replication_slots_polling=False, priority='100',
         stream_from=None, autofailover=False, switchover_replica_turn_timeout=0.0,
         switchover_rollback_timeout=0.0,
-        max_rewind_retries=0, election_timeout=0, do_consecutive_primary_switch=False,
+        max_rewind_retries=0, election_timeout=0,
         max_allowed_switchover_lag_ms=0, allow_potential_data_loss=False,
         close_detached_after=0.0, start_pooler=False, recovery_timeout=0.0,
-        can_delayed=False, primary_switch_disable_archive_restore=False,
-        primary_switch_checks=0, primary_switch_restart=False,
+        primary_switch_disable_archive_restore=False,
         primary_unavailability_timeout=0.0, walreceiver_disable_timeout=0.0,
         min_failover_timeout=0.0, change_replication_type=False,
         sync_replication_in_maintenance=False, promote_checkpoint_sql=None,
@@ -101,10 +100,12 @@ def state_consul(state_cluster, tmp_path):
     db.get_replics_info.return_value = []
     db.get_replication_state.return_value = ReplicationState('async', None)
     db.pgpooler.side_effect = lambda action: (True, True) if action == 'status' else 0
-    db.stop_postgresql.return_value = 0
+    db.poll_postgresql_stop.return_value = None
     db.recovery_conf.return_value = 0
     db.get_database_cluster_state.return_value = 'in archive recovery'
     db.is_host_unreachable.return_value = False
+    db.poll_rewind.return_value = None
+    db.postgresql_start_pending.return_value = False
     db.change_replication_type.return_value = True
     zk = state_cluster.zk
     replication = ReplicationManager(
