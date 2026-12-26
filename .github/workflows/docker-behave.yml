@@ -94,7 +94,7 @@ jobs:
         run: pip install tox
 
       - name: Test
-        run: "TEST_ARGS='-i ${{ matrix.feature }}.feature' make check_test_prebuilt"
+        run: "TEST_ARGS='-i ${{ matrix.feature }}.feature' make check_test"
 
       - uses: actions/upload-artifact@v7
         if: failure()

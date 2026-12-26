@@ -300,7 +300,7 @@ Feature: Check not HA hosts
         # Make recovery.conf stale (runtime primary_conninfo still points to postgresql1).
         When we run following command on host "postgresql3"
         """
-        sh -c 'sed -i "s/host=[^ ]*/host=pgconsul_postgresql2_1.pgconsul_pgconsul_net/" /var/lib/postgresql/*/main/conf.d/recovery.conf'
+        sh -c 'sed -i "s/host=[^ ]*/host=pgconsul_postgresql2_1.pgconsul_pgconsul_net/" /var/lib/postgresql/data/conf.d/recovery.conf'
         """
 
         # Switchover postgresql1 -> postgresql2.

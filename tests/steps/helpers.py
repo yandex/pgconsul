@@ -21,7 +21,7 @@ from docker.errors import APIError
 # Connect to docker daemon
 DOCKER = docker.from_env(timeout=600)
 
-PGDATA = '/var/lib/postgresql/{pg_major}/main'.format(pg_major=os.environ.get('PG_MAJOR'))
+PGDATA = '/var/lib/postgresql/data'
 
 # Debug log file path
 DEBUG_LOG_DIR = os.environ.get('DEBUG_LOG_DIR', 'logs/debug')

@@ -13,11 +13,7 @@ from faultstorm_resetup import ResetupAction
 
 MARKER_FILENAME = ".faultstorm_test_marker"
 RESETUP_FLAG_FILE = "/tmp/.pgconsul_rewind_fail.flag"
-
-
-def _marker_path(pg_major):
-    """Return the full marker file path for the given PG major version."""
-    return f"/var/lib/postgresql/{pg_major}/main/{MARKER_FILENAME}"
+MARKER_PATH = f"/var/lib/postgresql/data/{MARKER_FILENAME}"
 
 # ---- Docker integration steps ----
 
@@ -41,7 +37,7 @@ def step_stop_pg_resetup(context, node):
 
 @given('a marker file is placed in PGDATA on "{node}"')
 def step_place_marker(context, node):
-    marker = _marker_path(context.pg_major)
+    marker = MARKER_PATH
     ClusterManager.exec_on_node(
         node, ["touch", marker], timeout=5,
     )
@@ -71,7 +67,7 @@ def step_start_pg_resetup(context, node):
 
 @when('I wait up to {seconds:d} seconds for the marker file to disappear on "{node}"')
 def step_wait_marker_gone(context, node, seconds):
-    marker = _marker_path(context.pg_major)
+    marker = MARKER_PATH
     deadline = time.time() + seconds
     while time.time() < deadline:
         try:
@@ -85,7 +81,7 @@ def step_wait_marker_gone(context, node, seconds):
 
 @then('the marker file is gone on "{node}"')
 def step_marker_gone(context, node):
-    marker = _marker_path(context.pg_major)
+    marker = MARKER_PATH
     try:
         ClusterManager.exec_on_node(
             node, ["test", "-f", marker], timeout=5,
