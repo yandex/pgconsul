@@ -11,7 +11,6 @@ Feature: Overloaded postgres is not restarted prematurely by pgconsul
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                     pg_conn_failure_grace_period: 30
                 primary:
                     change_replication_type: 'yes'
@@ -82,7 +81,6 @@ Feature: Overloaded postgres is not restarted prematurely by pgconsul
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                     pg_conn_failure_grace_period: 7
                 primary:
                     change_replication_type: 'yes'

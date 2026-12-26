@@ -8,7 +8,6 @@ Feature: Check startup logic
                 global:
                     priority: 0
                     use_replication_slots: 'no'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1

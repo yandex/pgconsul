@@ -15,7 +15,6 @@ Feature: SSN is set before promote to prevent data-loss window
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -88,7 +87,6 @@ Feature: SSN is set before promote to prevent data-loss window
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     before_async_unavailability_timeout: 0
                     change_replication_type: 'yes'
@@ -167,7 +165,6 @@ Feature: SSN is set before promote to prevent data-loss window
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1

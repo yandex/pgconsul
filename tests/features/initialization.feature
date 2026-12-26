@@ -61,7 +61,6 @@ Feature: Test that tests infrastructure works correctly.
             pgconsul.conf:
                 global:
                     use_replication_slots: 'no'
-                    quorum_commit: 'yes'
         """
         Given a following cluster
         """

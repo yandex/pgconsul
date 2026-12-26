@@ -10,7 +10,6 @@ Feature: Check that replicas change primary consecutively
                     use_replication_slots: '<use_slots>'
                     do_consecutive_primary_switch: 'yes'
                     election_timeout: 20
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
