@@ -1,7 +1,8 @@
 Feature: Check not HA hosts
 
     @failover
-    Scenario: Check not ha host from primary
+    Scenario: Check not ha host from primary without replication slots
+
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
@@ -9,7 +10,6 @@ Feature: Check not HA hosts
                     priority: 0
                     use_replication_slots: 'no'
                     postgres_timeout: 5
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -20,22 +20,15 @@ Feature: Check not HA hosts
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     recovery_timeout: 10
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_without_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
-                stream_from: postgresql1
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
         """
 
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
@@ -50,7 +43,8 @@ Feature: Check not HA hosts
         And container "postgresql1" is in quorum group
 
     @failover
-    Scenario: Check cascade replica
+    Scenario: Check cascade replica without replication slots
+
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
@@ -58,7 +52,6 @@ Feature: Check not HA hosts
                     priority: 0
                     use_replication_slots: 'no'
                     postgres_timeout: 5
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -68,22 +61,15 @@ Feature: Check not HA hosts
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     recovery_timeout: 10
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_without_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql2_1.pgconsul_pgconsul_net
-                stream_from: postgresql2
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql2_1.pgconsul_pgconsul_net
         """
 
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
@@ -99,14 +85,14 @@ Feature: Check not HA hosts
         And container "postgresql3" is streaming from container "postgresql2"
 
     @auto_stream_from @fail_replication_source
-    Scenario: Cascade replica streams from primary when replication source fails
+    Scenario: Cascade replica streams from primary when replication source fails without replication slots
+
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
                 global:
                     priority: 0
-                    use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
+                    use_replication_slots: 'no'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -117,22 +103,15 @@ Feature: Check not HA hosts
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     recovery_timeout: 30
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_without_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql2_1.pgconsul_pgconsul_net
-                stream_from: postgresql2
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql2_1.pgconsul_pgconsul_net
         """
 
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
@@ -146,14 +125,14 @@ Feature: Check not HA hosts
 
 
     @auto_stream_from
-    Scenario: Cascade replica streams from new primary when old primary fails and it is replication source
+    Scenario: Cascade replica streams from new primary when old primary fails and it is replication source without replication slots
+
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
                 global:
                     priority: 0
-                    use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
+                    use_replication_slots: 'no'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -164,22 +143,15 @@ Feature: Check not HA hosts
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     recovery_timeout: 30
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_without_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
-                stream_from: postgresql1
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
         """
 
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
@@ -196,14 +168,14 @@ Feature: Check not HA hosts
 
 
     @auto_stream_from
-    Scenario: Cascade replica waits new primary if there are no hosts for streaming in HA
+    Scenario: Cascade replica waits new primary if there are no hosts for streaming in HA without replication slots
+
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
                 global:
                     priority: 0
-                    use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
+                    use_replication_slots: 'no'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -214,23 +186,17 @@ Feature: Check not HA hosts
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     recovery_timeout: 30
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_without_slot.sh %m %p
             postgresql.conf:
                 wal_sender_timeout: '2s'
                 wal_receiver_timeout: '2s'
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
-                stream_from: postgresql1
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
         """
 
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
@@ -246,14 +212,14 @@ Feature: Check not HA hosts
 
 
     @auto_stream_from
-    Scenario: Cascade replica returns stream from replication source if it is cascade replica too
+    Scenario: Cascade replica returns stream from replication source if it is cascade replica too without replication slots
+
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
                 global:
                     priority: 0
-                    use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
+                    use_replication_slots: 'no'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -264,29 +230,19 @@ Feature: Check not HA hosts
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     recovery_timeout: 30
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_without_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql2_1.pgconsul_pgconsul_net
-                stream_from: postgresql2
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql2_1.pgconsul_pgconsul_net
             postgresql4:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql3_1.pgconsul_pgconsul_net
-                stream_from: postgresql3
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql3_1.pgconsul_pgconsul_net
         """
 
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
@@ -302,14 +258,14 @@ Feature: Check not HA hosts
 
     # Cascade replica must accept switchover when on-disk recovery.conf is stale.
     @auto_stream_from_bug @switchover
-    Scenario: Cascade replica accepts switchover with stale recovery.conf
+    Scenario: Cascade replica accepts switchover with stale recovery.conf without replication slots
+
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
                 global:
                     priority: 0
-                    use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
+                    use_replication_slots: 'no'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -319,22 +275,15 @@ Feature: Check not HA hosts
                     primary_switch_checks: 1
                     min_failover_timeout: 1
                     recovery_timeout: 30
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_without_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
-                stream_from: postgresql1
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
         """
 
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
@@ -344,7 +293,7 @@ Feature: Check not HA hosts
         # Make recovery.conf stale (runtime primary_conninfo still points to postgresql1).
         When we run following command on host "postgresql3"
         """
-        sh -c 'sed -i "s/host=[^ ]*/host=pgconsul_postgresql2_1.pgconsul_pgconsul_net/" /var/lib/postgresql/*/main/conf.d/recovery.conf'
+        sh -c 'sed -i "s/host=[^ ]*/host=pgconsul_postgresql2_1.pgconsul_pgconsul_net/" /var/lib/postgresql/data/conf.d/recovery.conf'
         """
 
         # Switchover postgresql1 -> postgresql2.
@@ -367,7 +316,6 @@ Feature: Check not HA hosts
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                     drop_slot_countdown: 10
                 primary:
                     change_replication_type: 'yes'
@@ -379,22 +327,15 @@ Feature: Check not HA hosts
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     recovery_timeout: 30
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_without_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql2_1.pgconsul_pgconsul_net
-                stream_from: postgresql2
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql2_1.pgconsul_pgconsul_net
         """
 
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"

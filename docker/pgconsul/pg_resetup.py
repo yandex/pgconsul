@@ -26,8 +26,16 @@ FLAG_FILE = os.path.join(WORKING_DIR, '.pgconsul_rewind_fail.flag')
 STATUS_FILE = os.path.join(WORKING_DIR, 'pgconsul.status')
 LOCK_FILE = os.path.join(WORKING_DIR, '.pg_resetup.lock')
 
-PG_MAJOR = os.environ.get('PG_MAJOR', '13')
-DEFAULT_PGDATA = f'/var/lib/postgresql/{PG_MAJOR}/main'
+DEFAULT_PGDATA = '/var/lib/postgresql/data'
+
+
+def get_pg_major() -> str:
+    """Detect the PostgreSQL cluster version at runtime via pg_lsclusters."""
+    result = run_cmd(['pg_lsclusters', '--no-header'], check=True, timeout=10)
+    line = result.stdout.strip().splitlines()
+    if line:
+        return line[0].split()[0]
+    raise RuntimeError('Could not detect PostgreSQL version: pg_lsclusters returned no clusters')
 
 REPL_USER = 'repl'
 REPL_PASSWORD = 'repl'
@@ -191,7 +199,7 @@ def stop_services(pgdata: str) -> None:
 
     log.info('Stopping postgresql...')
     run_cmd(
-        ['pg_ctlcluster', PG_MAJOR, 'main', 'stop', '--', '-m', 'immediate'],
+        ['pg_ctlcluster', get_pg_major(), 'main', 'stop', '--', '-m', 'immediate'],
         check=False,
         timeout=60,
     )
@@ -254,7 +262,7 @@ def generate_recovery_conf(primary: str, pgdata: str) -> None:
 def start_postgresql() -> None:
     """Start postgresql and wait for it to become ready."""
     log.info('Starting postgresql...')
-    run_cmd(['pg_ctlcluster', PG_MAJOR, 'main', 'start'], check=True, timeout=60)
+    run_cmd(['pg_ctlcluster', get_pg_major(), 'main', 'start'], check=True, timeout=60)
 
     log.info('Waiting for postgresql to become ready...')
     for attempt in range(PG_START_TIMEOUT):

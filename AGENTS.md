@@ -275,7 +275,7 @@ Each ADR must contain the following sections:
 1. Add the parameter to the owning component's `*Config` and config builder, following [ADR-0004](adr/ADR-0004-factory-config-builder-convention.md).
 2. For `ReplicationManager`, update `ReplicationManagerConfig` and `build_replication_manager_config()` in [`src/replication_manager.py`](src/replication_manager.py). For the orchestrator, update `PgconsulConfig` and `build_pgconsul_config()` in `src/main.py`.
 3. Update the documentation in [`docs/CONFIG.md`](docs/CONFIG.md)
-4. Add a default value to the test config [`tests/conf/pgconsul.conf`](tests/conf/pgconsul.conf)
+4. Add a default value to the test config [`docker/pgconsul/pgconsul.conf`](docker/pgconsul/pgconsul.conf)
 
 ### Adding a Unit Test
 

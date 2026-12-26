@@ -9,7 +9,6 @@ Feature: Destroy primary in various scenarios
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -20,19 +19,14 @@ Feature: Destroy primary in various scenarios
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     primary_switch_restart: no
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then container "postgresql2" is in quorum group
@@ -52,7 +46,6 @@ Feature: Destroy primary in various scenarios
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -63,25 +56,18 @@ Feature: Destroy primary in various scenarios
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     primary_switch_restart: no
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then container "postgresql2" is in quorum group
@@ -112,7 +98,6 @@ Feature: Destroy primary in various scenarios
                 global:
                     priority: 0
                     use_replication_slots: '<use_slots>'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -123,25 +108,18 @@ Feature: Destroy primary in various scenarios
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     primary_switch_restart: <primary_switch_restart>
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_<with_slots>_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then container "postgresql2" is in quorum group
@@ -168,16 +146,16 @@ Feature: Destroy primary in various scenarios
         Then pgconsul in container "postgresql1" is connected to zookeeper
         Then postgresql in container "postgresql1" was rewinded
 
-    Examples: synchronous replication <with_slots> slots, <destroy>/<repair>
-        | destroy                 | repair             | with_slots | use_slots | primary_switch_restart |
-        | stop                    | start              | without    | no        | yes                    |
-        | stop                    | start              | with       | yes       | yes                    |
-        | disconnect from network | connect to network | without    | no        | yes                    |
-        | disconnect from network | connect to network | with       | yes       | yes                    |
-        | stop                    | start              | without    | no        | no                     |
-        | stop                    | start              | with       | yes       | no                     |
-        | disconnect from network | connect to network | without    | no        | no                     |
-        | disconnect from network | connect to network | with       | yes       | no                     |
+    Examples: synchronous replication slots, <destroy>/<repair>
+        | destroy | repair | use_slots | primary_switch_restart |
+        | stop | start | no | yes |
+        | stop | start | yes | yes |
+        | disconnect from network | connect to network | no | yes |
+        | disconnect from network | connect to network | yes | yes |
+        | stop | start | no | no |
+        | stop | start | yes | no |
+        | disconnect from network | connect to network | no | no |
+        | disconnect from network | connect to network | yes | no |
 
 
     @failover_archive
@@ -188,7 +166,6 @@ Feature: Destroy primary in various scenarios
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                     drop_slot_countdown: 10
                 primary:
                     change_replication_type: 'yes'
@@ -201,25 +178,18 @@ Feature: Destroy primary in various scenarios
                     primary_unavailability_timeout: 2
                     primary_switch_restart: 'no'
                     recovery_timeout: 20
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then container "postgresql2" is in quorum group

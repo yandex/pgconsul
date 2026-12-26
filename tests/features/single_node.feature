@@ -1,6 +1,7 @@
 Feature: Single node
 
-    Scenario Outline: Single node primary is open with dead ZK
+    Scenario Outline: Single node primary is open with dead ZK without replication slots
+
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
@@ -19,27 +20,18 @@ Feature: Single node
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
                     recovery_timeout: 10
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_without_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
-                stream_from: postgresql1
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
-                stream_from: postgresql1
+                pgconsul.conf:
+                    global:
+                        stream_from: pgconsul_postgresql1_1.pgconsul_pgconsul_net
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"
@@ -81,10 +73,9 @@ Feature: Single node
             postgresql.conf:
                 synchronous_standby_names: 'test'
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         And postgresql in container "postgresql1" has empty option "synchronous_standby_names"

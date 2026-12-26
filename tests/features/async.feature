@@ -10,7 +10,6 @@ Feature: Asynchronous replication
                 global:
                     priority: 0
                     use_replication_slots: '<use_slots>'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'no'
                     primary_switch_checks: 1
@@ -20,17 +19,12 @@ Feature: Asynchronous replication
                     primary_switch_checks: 1
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_<with_slots>_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"
@@ -67,7 +61,7 @@ Feature: Asynchronous replication
         Then container "postgresql2" is a replica of container "postgresql1"
         Then container "postgresql3" is a replica of container "postgresql1"
 
-    Examples: <with_slots> replication slots
-        | with_slots | use_slots |
-        |  without   |    no     |
-        |   with     |    yes    |
+    Examples: replication slots
+        | use_slots |
+        | no |
+        | yes |

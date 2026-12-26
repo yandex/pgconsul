@@ -47,77 +47,60 @@ def step_common_config(context, cont_type):
     context.config[cont_type] = yaml.safe_load(context.text) or {}
 
 
-def _set_use_slots_in_pgconsul_config(config, use_slots):
-    if 'config' not in config:
-        config['config'] = {}
-    if 'pgconsul.conf' not in config['config']:
-        config['config']['pgconsul.conf'] = {}
-    pgconsul_conf = config['config']['pgconsul.conf']
-    if 'global' not in pgconsul_conf:
-        pgconsul_conf['global'] = {}
-    if 'commands' not in pgconsul_conf:
-        pgconsul_conf['commands'] = {}
-    if use_slots:
-        pgconsul_conf['global']['use_replication_slots'] = 'yes'
-        pgconsul_conf['commands']['generate_recovery_conf'] = '/usr/local/bin/gen_rec_conf_with_slot.sh %m %p'
-    else:
-        pgconsul_conf['global']['use_replication_slots'] = 'no'
-        pgconsul_conf['commands']['generate_recovery_conf'] = '/usr/local/bin/gen_rec_conf_without_slot.sh %m %p'
-
 
 class PGCluster(object):
     def __init__(self, members, docker_compose, use_slots=False):
         assert isinstance(members, dict)
+        # Normalize empty members (YAML "key:" with no value) to empty dicts.
+        for member in members:
+            if members[member] is None:
+                members[member] = {}
         self.members = members
         self.services = docker_compose['services']
 
-        self.primary = None
+        # FQDN → member name mapping, to resolve stream_from (a FQDN in
+        # pgconsul.conf.global) back to a member name.
+        fqdn_to_member = {self.member_fqdn(m): m for m in self.services}
+
+        # The first member is the primary; the rest are replicas.
+        # Images are built so that postgresql1 starts as primary, others as
+        # replicas — the cluster YAML no longer needs explicit `role` fields.
+        member_names = list(members.keys())
+        self.primary = member_names[0]
         self.replicas = {}
+        for member in member_names[1:]:
+            stream_from_fqdn = (
+                members[member]
+                .get('pgconsul.conf', {})
+                .get('global', {})
+                .get('stream_from')
+            )
+            self.replicas[member] = fqdn_to_member.get(stream_from_fqdn, self.primary) if stream_from_fqdn else self.primary
 
-        # check all members and remember who is primary and replicas
-        for member, conf in members.items():
-            self.add_primary(member, conf)
-            self.add_replica(member, conf)
-            _set_use_slots_in_pgconsul_config(conf, use_slots)
         # add recovery.conf config to all replicas
-        for replica in self.replicas.keys():
-            assert replica in self.services, 'missing config for "{name}" in compose'.format(name=replica)
-            if 'config' not in members[replica]:
-                members[replica]['config'] = {}
-            members[replica]['config'].update(
-                {
-                    'recovery.conf': {
-                        'recovery_target_timeline': 'latest',
-                        'primary_conninfo': 'host={host} application_name={app}'.format(
-                            host=self.member_fqdn(self.replicas[replica]), app=self.member_appname(replica)
-                        ),
-                        'restore_command': 'rsync -a --password-file=/etc/archive.passwd'
-                        ' rsync://archive@pgconsul_backup1_1.pgconsul_pgconsul_net:'
-                        '/archive/%f %p',
-                    },
-                    'standby.signal': {},
-                }
-            )
-            # add primary_slot_name to recovery.conf if we are using slots
-            if use_slots:
-                members[replica]['config']['recovery.conf'].update(
-                    {
-                        'primary_slot_name': self.member_slotname(replica),
-                    }
-                )
-
-    def add_primary(self, member, conf):
-        role = conf['role']
-        if role == 'primary':
-            assert self.primary is None, 'detected more than 1 primary {primaries}'.format(
-                primaries=[self.primary, member]
-            )
-            self.primary = member
-
-    def add_replica(self, member, conf):
-        role = conf['role']
-        if role == 'replica':
-            self.replicas[member] = conf.get('stream_from', self.primary)
+        #for replica in self.replicas.keys():
+        #    assert replica in self.services, 'missing config for "{name}" in compose'.format(name=replica)
+        #    members[replica].update(
+        #        {
+        #            'recovery.conf': {
+        #                'recovery_target_timeline': 'latest',
+        #                'primary_conninfo': 'host={host} application_name={app}'.format(
+        #                    host=self.member_fqdn(self.replicas[replica]), app=self.member_appname(replica)
+        #                ),
+        #                'restore_command': 'rsync -a --password-file=/etc/archive.passwd'
+        #                ' rsync://archive@pgconsul_backup1_1.pgconsul_pgconsul_net:'
+        #                '/archive/%f %p',
+        #            },
+        #            'standby.signal': {},
+        #        }
+        #    )
+        #    # add primary_slot_name to recovery.conf if we are using slots
+        #    if use_slots:
+        #        members[replica]['recovery.conf'].update(
+        #            {
+        #                'primary_slot_name': self.member_slotname(replica),
+        #            }
+        #        )
 
     def member_type(self, member):
         return self.members[member].get('type', 'pgconsul')
@@ -135,7 +118,9 @@ class PGCluster(object):
         return self.member_appname(member)
 
     def config(self, member):
-        return self.members[member].get('config', dict())
+        # Each key in the member dict is a config filename (pgconsul.conf,
+        # recovery.conf, etc.); filter out non-config metadata keys.
+        return {k: v for k, v in self.members[member].items() if k != 'type'}
 
     def get_primary(self):
         return self.primary
@@ -233,30 +218,31 @@ def _ensure_zk_alive(context, name, alive_timeout=60, max_retries=3):
     )
 
 
-@given('a following cluster with "(?P<lock_type>[a-zA-Z0-9_-]+)" (?P<with_slots>[a-zA-Z0-9_-]+) replication slots')
-def step_cluster(context, lock_type, with_slots):
-    use_slots = with_slots == 'with'
+@given('a following cluster')
+def step_cluster(context):
+    # Determine use_slots from the pgconsul common config.
+    common_config = context.config.get('pgconsul', {})
+    pgconsul_conf = common_config.get('pgconsul.conf', {})
+    use_slots = pgconsul_conf.get('global', {}).get('use_replication_slots', 'no') == 'yes'
 
     cluster = PGCluster(yaml.safe_load(context.text) or {}, context.compose, use_slots)
 
     context.execute_steps(""" Given a "backup" container "backup1" """)
 
     zk_names = []
-    # If we use zookeeper we need to create it in separate containers.
-    if lock_type == 'zookeeper':
-        # Find all zookeepers in compose and start it
-        for name, service_config in context.compose['services'].items():
-            image_type = helpers.build_config_get_path(service_config['build'])
-            if not image_type.endswith('zookeeper'):
-                continue
-            zk_names.append(name)
-            context.execute_steps(
-                """
-                Given a "zookeeper" container "{name}"
-            """.format(
-                    name=name
-                )
+    # ZooKeeper containers are always started — they are the coordinator.
+    helpers.LOG.debug('Start ZK containers')
+    for name, service_config in context.compose['services'].items():
+        if helpers.build_config_get_type(service_config.get('image', '')) != 'zookeeper':
+            continue
+        zk_names.append(name)
+        context.execute_steps(
+        """
+            Given a "zookeeper" container "{name}"
+        """.format(
+                name=name
             )
+        )
 
     # Start containers
     helpers.LOG.debug('Start containers')
@@ -281,17 +267,18 @@ def step_cluster(context, lock_type, with_slots):
             )
         )
 
-    if use_slots:
-        # create replication slots on primary
-        helpers.LOG.debug('Creating replication slots on primary')
-        for replica in cluster.get_replicas().keys():
-            context.execute_steps(
-                """
-                Given a replication slot "{name}" in container "{primary}"
-            """.format(
-                    primary=cluster.get_replicas()[replica], name=cluster.member_slotname(replica)
-                )
-            )
+    # NOTE: pgconsul should create slots itself if needed
+    #if use_slots:
+    #    # create replication slots on primary
+    #    helpers.LOG.debug('Creating replication slots on primary')
+    #    for replica in cluster.get_replicas().keys():
+    #        context.execute_steps(
+    #            """
+    #            Given a replication slot "{name}" in container "{primary}"
+    #        """.format(
+    #                primary=cluster.get_replicas()[replica], name=cluster.member_slotname(replica)
+    #            )
+    #        )
 
     # Check that expected to be primary container is primary
     helpers.LOG.debug('Checking primary')
@@ -392,18 +379,33 @@ def step_container_with_config(context, cont_type, name):
     docker_config = copy.deepcopy(context.compose['services'][name])
 
     # Check that image type is correct
-    build = docker_config.pop('build')
-    image_type = helpers.build_config_get_path(build)
-    assert image_type.endswith(cont_type), (
+    image = docker_config.pop('image')
+    image_type = helpers.build_config_get_type(image)
+    assert image_type == cont_type, (
         'invalid container type, '
         'expected "{cont_type}", docker-compose.yml has '
-        'build "{build}"'.format(cont_type=cont_type, build=image_type)
+        'image "{image}"'.format(cont_type=cont_type, image=image)
     )
 
     # Pop keys that will be changed
     networks = docker_config.pop('networks')
     docker_config.pop('name', None)
     docker_config.pop('ports', None)
+
+    # Convert compose-style volumes (list of "host:container[:mode]" strings)
+    # to docker-py format (dict with absolute host paths).
+    if 'volumes' in docker_config and isinstance(docker_config['volumes'], list):
+        volume_dict = {}
+        for vol in docker_config['volumes']:
+            if ':' in vol:
+                parts = vol.split(':')
+                host = os.path.abspath(parts[0])
+                container = parts[1]
+                mode = parts[2] if len(parts) > 2 else 'rw'
+                volume_dict[host] = {'bind': container, 'mode': mode}
+            else:
+                volume_dict[vol] = {}
+        docker_config['volumes'] = volume_dict
 
     # Merge environment from config (e.g. for woodpecker PGHOST)
     env_config = conf.pop('environment', None) or context.config.get(cont_type, {}).get('environment')
@@ -417,11 +419,11 @@ def step_container_with_config(context, cont_type, name):
     # while jepsen test use another image for container pgconsul
     # we need to create pgconsul container from our custom image
     # not image from docker-compose.yml
-    image = (
-        os.environ.get('PGCONSUL_IMAGE')
-        if cont_type == 'pgconsul'
-        else '{project}-{name}'.format(project=context.project, name=name)
-    )
+    #image = (
+    #    os.environ.get('PGCONSUL_IMAGE')
+    #    if cont_type == 'pgconsul'
+    #    else '{project}-{name}'.format(project=context.project, name=name)
+    #)
 
     # create dict {container_port: None} for each container's
     # exposed port (docker will use next free port automatically)
@@ -451,13 +453,6 @@ def step_container_with_config(context, cont_type, name):
 
     container.start()
     container.reload()
-
-    if cont_type == 'pgconsul':
-        container.exec_run("/usr/local/bin/generate_certs.sh")
-        container.exec_run("/usr/local/bin/supervisorctl restart pgconsul")
-    elif cont_type == 'zookeeper':
-        container.exec_run("/usr/local/bin/generate_certs.sh")
-        container.exec_run("/usr/local/bin/supervisorctl restart zookeeper")
 
 
 @given('a replication slot "(?P<slot_name>[a-zA-Z0-9_-]+)" in container "(?P<name>[a-zA-Z0-9_-]+)"')
@@ -1338,20 +1333,20 @@ def step_container_is_streaming_from(context, replica, primary):
     helpers.LOG.debug(f'Step 1: Verifying that {primary} is primary')
     context.execute_steps(f'Then container "{primary}" is primary')
     helpers.LOG.debug(f'Step 1 completed: {primary} is primary')
-    
+
     replica_service = _get_service(context, replica)
     replica_fqdn = f'{replica_service["hostname"]}.{replica_service["domainname"]}'
-    
+
     helpers.LOG.debug(f'Step 2: Checking replics_info in ZK for {replica_fqdn}')
     helpers.LOG.debug(f'Replica FQDN: {replica_fqdn}')
-    
+
     # Get current replics_info for debugging
     zk_value = helpers.get_zk_value(context, ZK_HOST, '/pgconsul/postgresql/replics_info')
     if zk_value:
         helpers.LOG.debug(f'Current replics_info in ZK: {zk_value}')
     else:
         helpers.LOG.debug(f'No replics_info found in ZK')
-    
+
     helpers.LOG.debug(f'Waiting for container {replica} to be streaming from {primary}')
     assert zk.has_subset_of_values(
         context,

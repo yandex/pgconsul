@@ -8,7 +8,6 @@ Feature: Testing min_failover_timeout setting
                 global:
                     priority: 0
                     use_replication_slots: '<use_slots>'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -18,25 +17,18 @@ Feature: Testing min_failover_timeout setting
                     primary_switch_checks: 1
                     min_failover_timeout: 240
                     primary_unavailability_timeout: 2
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_<with_slots>_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then container "postgresql2" is in quorum group
@@ -69,7 +61,7 @@ Feature: Testing min_failover_timeout setting
         When we connect to network container "new_primary"
         Then zookeeper "zookeeper1" has "2" values for key "/pgconsul/postgresql/replics_info"
 
-    Examples: quorum replication <with_slots> slots, disconnect from network/connect to network
-        | with_slots | use_slots |
-        | without    | no        |
-        | with       | yes       |
+    Examples: quorum replication slots, disconnect from network/connect to network
+        | use_slots |
+        | no |
+        | yes |

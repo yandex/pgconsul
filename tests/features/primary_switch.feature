@@ -8,7 +8,6 @@ Feature: Check primary switch logic
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -17,29 +16,21 @@ Feature: Check primary switch logic
                     primary_unavailability_timeout: 1
                     primary_switch_checks: 1
                     min_failover_timeout: 120
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 3
+                pgconsul.conf:
+                    global:
+                        priority: 3
 
         """
         Then container "postgresql3" is in quorum group

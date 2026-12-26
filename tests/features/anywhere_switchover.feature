@@ -8,7 +8,6 @@ Feature: Check switchover
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 3
@@ -19,29 +18,21 @@ Feature: Check switchover
                     min_failover_timeout: 120
                     primary_unavailability_timeout: 2
                     primary_switch_restart: '<primary_switch_restart>'
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 3
+                pgconsul.conf:
+                    global:
+                        priority: 3
 
         """
         When we remember postgresql start time in container "postgresql1"
@@ -89,7 +80,6 @@ Feature: Check switchover
                     use_replication_slots: 'yes'
                     postgres_timeout: 5
                     switchover_rollback_timeout: 5
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 3
@@ -102,28 +92,21 @@ Feature: Check switchover
                     recovery_timeout: 10
                 commands:
                     promote: sleep 3 && false
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 3
+                pgconsul.conf:
+                    global:
+                        priority: 3
 
         """
         Then container "postgresql3" is in quorum group
@@ -151,29 +134,21 @@ Feature: Check switchover
                     primary_switch_checks: 3
                     min_failover_timeout: 120
                     primary_unavailability_timeout: 2
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 3
+                pgconsul.conf:
+                    global:
+                        priority: 3
 
         """
         When we lock "/pgconsul/postgresql/switchover/lock" in zookeeper "zookeeper1"

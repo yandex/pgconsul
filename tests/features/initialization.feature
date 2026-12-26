@@ -54,24 +54,19 @@ Feature: Test that tests infrastructure works correctly.
         Then pgbouncer in container "postgresql2" has value "1" for option "server_reset_query_always"
         Then pgbouncer in container "postgresql2" has value "100500" for option "query_wait_timeout"
 
-    Scenario: Check cluster initialization
+    Scenario: Check cluster initialization without replication slots
+
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
                 global:
                     use_replication_slots: 'no'
-                    quorum_commit: 'yes'
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_without_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" without replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
             postgresql3:
-                role: replica
         """
         Then container "postgresql1" is primary
         Then container "postgresql2" is a replica of container "postgresql1"

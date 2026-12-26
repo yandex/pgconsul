@@ -14,11 +14,11 @@ import select
 
 class Postgres(object):
     def __init__(
-        self, host='localhost', dbname='postgres', user='postgres', port='5432', autocommit=True, async_=False
+        self, host='localhost', dbname='postgres', user='repl', password='repl', port='5432', autocommit=True, async_=False
     ):
         self.conn = None
         try:
-            self.conn = psycopg2.connect(user=user, host=host, port=port, dbname=dbname, async_=async_)
+            self.conn = psycopg2.connect(user=user, password=password, host=host, port=port, dbname=dbname, async_=async_)
 
             if async_:
                 self.wait(self.conn)
@@ -171,7 +171,7 @@ class Postgres(object):
             SELECT count(1) as cnt FROM pg_database WHERE datname = '{database}'
         """.format(database=database)
         )
-        
+
         if self.cursor.fetchone()['cnt'] == 0:
             self.cursor.execute(
                 """

@@ -1,10 +1,13 @@
 #!/bin/bash
+# Generate one TLS certificate covering every test-stand FQDN (passed as
+# arguments) via Subject Alternative Names. Called once at base-image build
+# time; the result in /etc/zk-ssl/ is shared by every container.
 set -ex
 
-FQDN=$(hostname)
+mkdir -p /etc/zk-ssl
 
-ls /etc/zk-ssl/truststore.jks && exit 0 || true
-mkdir /etc/zk-ssl
+# CA certificate and key are shared across the whole test stand.
+if [ ! -f /etc/zk-ssl/ca.cert.pem ]; then
 
 echo "-----BEGIN CERTIFICATE-----
 MIIE/TCCAuWgAwIBAgIUU9e6chP84r3iZk3JtvnWb1V2N1YwDQYJKoZIhvcNAQEL
@@ -87,17 +90,34 @@ INBo0swkxAbix+W1Pur/yvGUpC6xu3ISmdrn0p20B7QhyuoqC3ea/az7ePwx+Pu9
 Jl8tzMujbHNHhw+OQAQOPHi6EUPs/H37euj3G7oBaVUwXJq3Tbwg95W5Jih+CgTB
 Sbe6eYpR/j/SYGwbS6/DbHi3IjvblN+2pSPI05JvXMhLC/lAeqcdVJAgTvw=
 -----END RSA PRIVATE KEY-----" > /etc/zk-ssl/ca.key
+fi
+
+# Build a Subject Alternative Name list from every FQDN argument.
+SAN=""
+for fqdn in "$@"; do
+    SAN="${SAN},DNS:${fqdn}"
+done
+SAN="${SAN#,}"
+
+printf 'subjectAltName=%s\n' "$SAN" > /etc/zk-ssl/san.ext
 
 openssl genrsa -out /etc/zk-ssl/server.key -passout pass:testpassword123 4096
-openssl req -new -key /etc/zk-ssl/server.key -out /etc/zk-ssl/server.csr -passin pass:testpassword123 -subj "/C=NL/ST=Test/L=Test/O=Test/OU=Test/CN=${FQDN}"
-openssl x509 -req -days 365 -in /etc/zk-ssl/server.csr -CA /etc/zk-ssl/ca.cert.pem -CAkey /etc/zk-ssl/ca.key -CAcreateserial -out /etc/zk-ssl/server.crt -passin pass:testpassword123
+openssl req -new -key /etc/zk-ssl/server.key -out /etc/zk-ssl/server.csr \
+    -passin pass:testpassword123 \
+    -subj "/C=NL/ST=Test/L=Test/O=Test/OU=Test/CN=pgconsul-test"
+openssl x509 -req -days 3650 -in /etc/zk-ssl/server.csr \
+    -CA /etc/zk-ssl/ca.cert.pem -CAkey /etc/zk-ssl/ca.key -CAcreateserial \
+    -out /etc/zk-ssl/server.crt -passin pass:testpassword123 \
+    -extfile /etc/zk-ssl/san.ext
 
-if [[ "${FQDN}" == *"zookeeper"* ]];
-then
-    keytool -import -trustcacerts -alias yandex -file /etc/zk-ssl/ca.cert.pem -keystore /etc/zk-ssl/truststore.jks -storepass testpassword123 -noprompt && \
-    openssl pkcs12 -export -in /etc/zk-ssl/server.crt -inkey /etc/zk-ssl/server.key -out /etc/zk-ssl/server.p12 -passout pass:testpassword321 -name ${FQDN} && \
-    keytool -importkeystore -destkeystore /etc/zk-ssl/server.jks -srckeystore /etc/zk-ssl/server.p12 -deststorepass testpassword321 -srcstoretype PKCS12 -srcstorepass testpassword321 -alias ${FQDN} && \
-    rm -f /etc/zk-ssl/server.p12
-fi
+# ZooKeeper: truststore (CA) and server keystore, shared by all ZK nodes.
+keytool -import -trustcacerts -alias yandex -file /etc/zk-ssl/ca.cert.pem \
+    -keystore /etc/zk-ssl/truststore.jks -storepass testpassword123 -noprompt
+openssl pkcs12 -export -in /etc/zk-ssl/server.crt -inkey /etc/zk-ssl/server.key \
+    -out /etc/zk-ssl/server.p12 -passout pass:testpassword321 -name pgconsul-test
+keytool -importkeystore -destkeystore /etc/zk-ssl/server.jks \
+    -srckeystore /etc/zk-ssl/server.p12 -deststorepass testpassword321 \
+    -srcstoretype PKCS12 -srcstorepass testpassword321 -alias pgconsul-test
+rm -f /etc/zk-ssl/server.p12 /etc/zk-ssl/server.csr /etc/zk-ssl/san.ext
 
 chmod 755 /etc/zk-ssl/*

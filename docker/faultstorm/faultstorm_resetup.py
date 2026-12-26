@@ -19,7 +19,7 @@ from faultstorm.network_latency import freeze_drop_restore_for_ips
 logger = logging.getLogger(__name__)
 
 FLAG_FILE = '/tmp/.pgconsul_rewind_fail.flag'
-PGDATA_TEMPLATE = '/var/lib/postgresql/{pg_major}/main/*'
+PGDATA_TEMPLATE = '/var/lib/postgresql/data/*'
 
 # Seconds to wait between freezing outbound traffic and killing postgres.
 # During this window postgres may commit transactions whose WAL will be

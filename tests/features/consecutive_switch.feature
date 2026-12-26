@@ -10,7 +10,6 @@ Feature: Check that replicas change primary consecutively
                     use_replication_slots: '<use_slots>'
                     do_consecutive_primary_switch: 'yes'
                     election_timeout: 20
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -20,37 +19,26 @@ Feature: Check that replicas change primary consecutively
                     primary_switch_checks: 1
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_<with_slots>_slot.sh %m %p
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 4
+                pgconsul.conf:
+                    global:
+                        priority: 4
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 3
+                pgconsul.conf:
+                    global:
+                        priority: 3
             postgresql4:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql5:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
         """
         Then container "postgresql2" is in quorum group
         Then container "postgresql2" is streaming from container "postgresql1"
@@ -65,7 +53,7 @@ Feature: Check that replicas change primary consecutively
         Then postgresql in container "new_replica_2" was not rewinded
         Then postgresql in container "new_replica_3" was not rewinded
 
-    Examples: <with_slots> replication slots
-        | with_slots | use_slots |
-        |  without   |    no     |
-        |   with     |    yes    |
+    Examples: replication slots
+        | use_slots |
+        | no |
+        | yes |

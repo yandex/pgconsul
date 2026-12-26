@@ -8,7 +8,6 @@ Feature: Switchover WAL barrier
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                 replica:
@@ -18,20 +17,16 @@ Feature: Switchover WAL barrier
                 debug:
                     debug_wal_barrier_wait_file: /tmp/allow_wal_barrier
         """
-        Given a following cluster with "zookeeper" with replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 3
+                pgconsul.conf:
+                    global:
+                        priority: 3
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
         """
         When we do targeted switchover from container "postgresql1" to container "postgresql2"
         Then container "postgresql1" pgconsul log contains "Waiting for WAL barrier injection file"

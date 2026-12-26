@@ -8,7 +8,6 @@ Feature: Destroy new primary after promote and before sync with zookeeper
                 global:
                     priority: 0
                     use_replication_slots: '<use_slots>'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -17,27 +16,20 @@ Feature: Destroy new primary after promote and before sync with zookeeper
                     primary_switch_checks: 1
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_<with_slots>_slot.sh %m %p
                 debug:
                     promote_checkpoint_sql: CHECKPOINT; SELECT pg_sleep('infinity');
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then container "postgresql2" is in quorum group
@@ -60,12 +52,12 @@ Feature: Destroy new primary after promote and before sync with zookeeper
         Then pgconsul in container "postgresql1" is connected to zookeeper
         Then postgresql in container "postgresql1" was rewinded
 
-    Examples: quorum replication <with_slots> slots, <destroy>/<repair>
-        | with_slots | use_slots |          destroy        |       repair       |
-        |  without   |    no     |           stop          |        start       |
-        |   with     |    yes    |           stop          |        start       |
-        |  without   |    no     | disconnect from network | connect to network |
-        |   with     |    yes    | disconnect from network | connect to network |
+    Examples: quorum replication slots, <destroy>/<repair>
+        | use_slots | destroy | repair |
+        | no | stop | start |
+        | yes | stop | start |
+        | no | disconnect from network | connect to network |
+        | yes | disconnect from network | connect to network |
 
 
     @failed_promote_return_primary
@@ -76,7 +68,6 @@ Feature: Destroy new primary after promote and before sync with zookeeper
                 global:
                     priority: 0
                     use_replication_slots: '<use_slots>'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -85,31 +76,23 @@ Feature: Destroy new primary after promote and before sync with zookeeper
                     primary_switch_checks: 1
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
-                commands:
-                    generate_recovery_conf: /usr/local/bin/gen_rec_conf_<with_slots>_slot.sh %m %p
                 debug:
                     promote_checkpoint_sql: CHECKPOINT; SELECT pg_sleep('infinity');
         """
-        Given a following cluster with "zookeeper" <with_slots> replication slots
+        Given a following cluster
         """
             postgresql1:
-                role: primary
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 3
+                pgconsul.conf:
+                    global:
+                        priority: 3
             postgresql2:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 2
+                pgconsul.conf:
+                    global:
+                        priority: 2
             postgresql3:
-                role: replica
-                config:
-                    pgconsul.conf:
-                        global:
-                            priority: 1
+                pgconsul.conf:
+                    global:
+                        priority: 1
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         Then container "postgresql2" is in quorum group
@@ -131,9 +114,9 @@ Feature: Destroy new primary after promote and before sync with zookeeper
         Then postgresql in container "new_replica" was not rewinded
         Then postgresql in container "postgresql1" was rewinded
 
-    Examples: quorum replication <with_slots> slots, <destroy>/<repair>
-        | with_slots | use_slots |          destroy        |       repair       |
-        |  without   |    no     |           stop          |        start       |
-        |   with     |    yes    |           stop          |        start       |
-        |  without   |    no     | disconnect from network | connect to network |
-        |   with     |    yes    | disconnect from network | connect to network |
+    Examples: quorum replication slots, <destroy>/<repair>
+        | use_slots | destroy | repair |
+        | no | stop | start |
+        | yes | stop | start |
+        | no | disconnect from network | connect to network |
+        | yes | disconnect from network | connect to network |

@@ -1,0 +1,15 @@
+*.swp
+*.swo
+.tox/
+*.egg-info/
+htmlcov/
+.idea
+junit_report/
+logs/
+venv/
+.python-version
+.mypy_cache/
+build/
+__pycache__/
+*.pyc
+.git/
