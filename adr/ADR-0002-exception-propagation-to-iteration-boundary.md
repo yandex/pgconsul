@@ -69,7 +69,6 @@
 | Операция | Расположение | Обоснование |
 |----------|--------------|-------------|
 | Синхронизация слотов репликации | `slot_manager.handle_slots()` | Пропущенные слоты создаются на следующей итерации. |
-| Соотношение сессий для выбора типа репликации по нагрузке | `replication_manager._get_needed_replication_type_without_await_before_async()` | Необязательная метрика; резервное значение — `'sync'`. |
 | Проверка streaming в цикле восстановления | `main._check_postgresql_streaming()` | `PostgresConnectionError` от `check_walreceiver()` преобразуется в `None`, поэтому `await_for` повторяет попытку. Ошибки более ранних проверок распространяются по правилу §1. |
 | Загрузка WAL после успешного promote | `pg._upload_wals()` | Необязательный завершающий шаг: его ошибка не должна превращать успешный promote в ошибку. Метод намеренно перехватывает `Exception`. |
 
@@ -143,7 +142,6 @@ traceback; остальные исключения — с полным traceback
   - [`src/pg.py`](../src/pg.py) — `_wait_for_primary_role()`, `_upload_wals()`
   - [`src/exceptions.py`](../src/exceptions.py) — `PostgresConnectionError`, `PostgresQueryError`
   - [`src/slot_manager.py`](../src/slot_manager.py) — `handle_slots()` — операция Best-Effort
-  - [`src/replication_manager.py`](../src/replication_manager.py) — операция Best-Effort (соотношение сессий)
 
 - **Связанные тикеты:**
   - MDB-41953 — текущий тикет

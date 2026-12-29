@@ -96,6 +96,25 @@ def test_rewind_restores_archive_access_before_running_pg_rewind(tmp_path):
     cmd.rewind.assert_called_once()
 
 
+def test_reset_wal_sources_stopped_removes_copied_primary_slot(tmp_path):
+    auto_conf = tmp_path / 'postgresql.auto.conf'
+    auto_conf.write_text(
+        "restore_command = '/bin/false'\n"
+        "primary_conninfo = 'host=source'\n"
+        "primary_slot_name = 'source_slot'\n"
+        "work_mem = '4MB'\n"
+    )
+    pg = _make_postgres()
+    pg.pgdata = str(tmp_path)
+
+    assert pg.reset_wal_sources_stopped()
+    config = auto_conf.read_text()
+    assert 'restore_command' not in config
+    assert 'primary_conninfo' not in config
+    assert 'primary_slot_name' not in config
+    assert "work_mem = '4MB'" in config
+
+
 # ---------------------------------------------------------------------------
 # Tests: exception hierarchy
 # ---------------------------------------------------------------------------
@@ -231,30 +250,6 @@ class TestGetWalReceiverInfo:
         with patch.object(pg, '_get', side_effect=PostgresConnectionError("db down")):
             with pytest.raises(PostgresConnectionError):
                 pg._get_wal_receiver_info()
-
-
-class TestGetSessionsRatio:
-    """get_sessions_ratio raises PostgresConnectionError on DB error."""
-
-    def test_returns_ratio(self):
-        """Returns float ratio of active / max_connections."""
-        pg = _make_postgres()
-        # First call: active sessions count; second call: max_connections
-        active_cur = MagicMock()
-        active_cur.fetchone.return_value = (5,)
-        max_cur = MagicMock()
-        max_cur.fetchone.return_value = ('100',)
-
-        with patch.object(pg, '_exec_query', side_effect=[active_cur, max_cur]):
-            result = pg.get_sessions_ratio()
-        assert result == pytest.approx(5.0)
-
-    def test_raises_on_connection_error(self):
-        """PostgresConnectionError propagates — no 0.0 safe default returned."""
-        pg = _make_postgres()
-        with patch.object(pg, '_exec_query', side_effect=PostgresConnectionError("db down")):
-            with pytest.raises(PostgresConnectionError):
-                pg.get_sessions_ratio()
 
 
 class TestGetWalReceiveLsn:

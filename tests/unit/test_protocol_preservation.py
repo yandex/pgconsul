@@ -85,9 +85,8 @@ def test_unknown_lag_keeps_baseline_error():
         helpers.get_oldest_replica(rows)
 
 
-def test_primary_collection_keeps_sessions_query(postgres):
+def test_primary_collection_preserves_replication_state(postgres):
     state = postgres.db.get_state().to_dict()
-    assert state['sessions_ratio'] == 0
     assert state['replication_state'] == ('async', None)
     assert 'primary_fqdn' not in state
     assert 'connection_timed_out' not in state
