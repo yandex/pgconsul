@@ -108,7 +108,7 @@ def state_consul(state_cluster, tmp_path):
     db.change_replication_type.return_value = True
     zk = state_cluster.zk
     replication = ReplicationManager(
-        ReplicationManagerConfig(100, 0.0, 'count', '0-0', '0-0', 100.0, 0.0, 0.0), db, zk,
+        ReplicationManagerConfig(100, 0.0, 0.0, 0.0), db, zk,
     )
     slots = ReplicationSlotManager(db, zk, ReplicationSlotManagerConfig(False, False, 0))
     return Pgconsul(config, db, zk, MagicMock(), replication, slots, TimingTracker(zk, None))
