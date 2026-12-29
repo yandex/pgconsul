@@ -173,7 +173,6 @@ class ZkState:
     failover_must_be_reset: bool = False
     current_promoting_host: str | None = None
     lock_holder: str | None = None
-    single_node: bool = False
     timeline: int | None = None
     switchover: SwitchoverPrimaryInfo | None = None
     switchover_candidate: str | None = None
@@ -196,7 +195,6 @@ class ZkState:
             'current_promoting_host': self.current_promoting_host,
             'lock_version': self.lock_version,
             'lock_holder': self.lock_holder,
-            'single_node': self.single_node,
             'timeline': self.timeline,
             'switchover': self.switchover.to_dict() if self.switchover is not None else None,
             'switchover/candidate': self.switchover_candidate,

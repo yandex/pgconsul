@@ -1,6 +1,6 @@
-Feature: Single node
+Feature: Clusters without HA replicas
 
-    Scenario Outline: Single node primary is open with dead ZK
+    Scenario Outline: An asynchronous primary with cascading replicas stays open when ZooKeeper is unavailable
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
@@ -74,7 +74,7 @@ Feature: Single node
         |           stop          |        start       |
         | disconnect from network | connect to network |
 
-    Scenario: Check async in single node
+    Scenario: A primary without HA replicas switches to asynchronous replication
         Given a "pgconsul" container common config
         """
             postgresql.conf:
@@ -87,3 +87,17 @@ Feature: Single node
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         And postgresql in container "postgresql1" has empty option "synchronous_standby_names"
+
+    Scenario: A primary without replicas restarts after PostgreSQL crashes
+        Given a following cluster with "zookeeper" without replication slots
+        """
+            postgresql1:
+                role: primary
+        """
+        Then zookeeper "zookeeper1" has key "/pgconsul/postgresql/timeline"
+        When we remember postgresql start time in container "postgresql1"
+        And we kill "postgres" in container "postgresql1" with signal "9"
+        Then postgresql in container "postgresql1" was restarted
+        And container "postgresql1" is primary
+        And zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
+        And pgbouncer is running in container "postgresql1"
