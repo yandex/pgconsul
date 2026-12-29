@@ -54,15 +54,10 @@ Enables WAL archiving if it has been disabled.
 
 #### Changing the replication type
 
-PgConsul controls the type of replication used (`async`/`sync`/`quorum`), downgrading it to `async` if necessary. This is necessary so that the primary remains available in case of replica failure (degradation 2=>1 host).
+When `change_replication_type` is enabled, the primary checks which HA replicas have `state = 'streaming'` in `pg_stat_replication`. It matches replicas by `application_name` and uses the ZooKeeper alive locks to filter the HA list. If the alive check fails, it uses the configured HA list.
 
-PgConsul calculates a list of live HA replicas:
-* those that hold `alive_lock`
-* do replicate, those are visible in `pg_stat_replication` as `sync/quorum` (`_get_needed_replication_type`)
-
-If it is a number:
-* `> 0` - only those who actually replicate are recorded in `synchronous_standby_names`.
-* `= 0` - switches Postgres to `async` replication
+* If at least one HA replica is streaming, the primary resets the timer and requests synchronous replication. The quorum locks and `quorum_removal_delay` determine the hosts in `synchronous_standby_names`.
+* If no HA replica is streaming, the primary waits `before_async_unavailability_timeout` seconds before switching to asynchronous replication.
 
 #### Checking the need for switchover
 

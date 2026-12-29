@@ -81,7 +81,7 @@ def test_election_filters_unknown_and_missing_votes_before_selecting_winner(stat
 
     cluster.transport.write.side_effect = publish
     replication = ReplicationManager(
-        ReplicationManagerConfig(100, 0.0, 'count', '0-0', '0-0', 100.0, 0.0, 0.0), state_consul.db, cluster.zk,
+        ReplicationManagerConfig(100, 0.0, 0.0, 0.0), state_consul.db, cluster.zk,
     )
     election = FailoverElection(cluster.zk, 1, rows, replication, True, 100, '0/A', quorum_size)
     assert election.make_election(election_loser_timeout=0) is False

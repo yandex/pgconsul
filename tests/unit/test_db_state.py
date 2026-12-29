@@ -52,8 +52,6 @@ def postgres(tmp_path, monkeypatch):
                     'select pg_is_in_recovery()': [(server.role == 'replica',)],
                     'show data_directory': [(server.pgdata,)],
                     'show synchronous_standby_names': [('',)],
-                    "select count(*) from pg_stat_activity where state!='idle'": [(0,)],
-                    'show max_connections': [(100,)],
                     'show primary_conninfo': [('host=leader',)],
                     'show archive_mode': [('on',)],
                     "select * from pg_extension where extname = 'lwaldump'": [],
@@ -257,7 +255,7 @@ def test_startup_checks_cache_path_only_when_database_is_dead(tmp_path, alive, l
 def test_collected_state_keeps_fields_but_only_live_state_replaces_cache(tmp_path, role, still_alive, postgres):
     postgres.role = role
     if not still_alive:
-        postgres.disconnect_after = 'show max_connections' if role == 'primary' else 'from pg_stat_replication'
+        postgres.disconnect_after = 'show synchronous_standby_names' if role == 'primary' else 'from pg_stat_replication'
     cache = tmp_path / '.pgconsul_db_state.cache'
     previous = '{"role":"replica","pgdata":"/previous"}'
     cache.write_text(previous)
@@ -267,7 +265,7 @@ def test_collected_state_keeps_fields_but_only_live_state_replaces_cache(tmp_pat
         'role': role if still_alive else None, 'pgdata': '/data',
         'opened': True, 'timeline': 7, 'replics_info': [], 'wal_receiver': None,
     }
-    expected.update({'replication_state': ['async', None], 'sessions_ratio': 0}
+    expected.update({'replication_state': ['async', None]}
                     if role == 'primary' else {'primary_fqdn': 'leader'})
     assert json.loads(json.dumps(state.to_dict())) == expected
     if still_alive:
