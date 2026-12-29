@@ -108,6 +108,7 @@ class WalReceiverInfo(SparseRecord):
     slot_name: str = ''
     last_msg_receipt_time_msec: int = 0
     conninfo: str = ''
+    sender_host: str | None = None
 
 
 @dataclass
@@ -183,6 +184,23 @@ class ZkState:
     lock_version: str | None = None
     replics_info_written: bool | None = field(default=None, repr=False)
     synchronous_standby_names: dict[str, SsnInfo] = field(default_factory=dict)
+
+    @property
+    def switchover_phase(self) -> str | None:
+        # Cleanup can leave switchover/state behind after deleting switchover/master.
+        return self.switchover_state if self.switchover else None
+
+    @property
+    def switchover_in_progress(self) -> bool:
+        return self.switchover_phase in ('initiated', 'candidate_found')
+
+    @property
+    def has_stable_leader(self) -> bool:
+        return (
+            bool(self.lock_holder)
+            and not self.switchover_in_progress
+            and self.failover_state not in ('creating_slots', 'promoting', 'checkpointing')
+        )
 
     def to_dict(self) -> dict[str, object]:
         return {

@@ -86,7 +86,6 @@ def read_config(filename=None, options=None):
         },
         'primary': {
             'change_replication_type': 'yes',
-            'primary_switch_checks': 3,
             'sync_replication_in_maintenance': 'yes',
             'before_async_unavailability_timeout': 15,
             'quorum_removal_delay': 0,
@@ -94,9 +93,9 @@ def read_config(filename=None, options=None):
         'replica': {
             'primary_unavailability_timeout': 5,
             'start_pooler': 'yes',
-            'primary_switch_checks': 3,
             'min_failover_timeout': 3600,
             'recovery_timeout': 60,
+            'restore_status_file': '',
             'primary_switch_disable_archive_restore': 'yes',
             'close_detached_after': 300,
             # How long to wait for walreceiver to actually stop after emptying primary_conninfo + reload.

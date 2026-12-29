@@ -37,7 +37,6 @@ def _make_instance():
         start_pooler=False,
         recovery_timeout=0.0,
         primary_switch_disable_archive_restore=False,
-        primary_switch_checks=0,
         primary_unavailability_timeout=0.0,
         walreceiver_disable_timeout=0.0,
         min_failover_timeout=0.0,

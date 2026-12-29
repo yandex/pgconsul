@@ -36,7 +36,6 @@ def _full_config(**section_overrides) -> RawConfigParser:
         'start_pooler': 'yes',
         'recovery_timeout': '30.0',
         'primary_switch_disable_archive_restore': 'no',
-        'primary_switch_checks': '3',
         'primary_unavailability_timeout': '60.0',
         'walreceiver_disable_timeout': '10.0',
         'min_failover_timeout': '3600.0',
@@ -91,8 +90,8 @@ class TestBuildPgconsulConfig:
         assert cfg.close_detached_after == 0.0
         assert cfg.start_pooler is True
         assert cfg.recovery_timeout == 30.0
+        assert cfg.restore_status_file == ''
         assert cfg.primary_switch_disable_archive_restore is False
-        assert cfg.primary_switch_checks == 3
         assert cfg.primary_unavailability_timeout == 60.0
         assert cfg.walreceiver_disable_timeout == 10.0
         assert cfg.min_failover_timeout == 3600.0
@@ -104,6 +103,10 @@ class TestBuildPgconsulConfig:
         assert cfg.sleep_before_disable_walreceiver == 0.0
         assert cfg.election_lsn_read_sleep == 0.0
         assert cfg.election_loser_timeout == 0
+
+    def test_restore_status_file(self):
+        config = _full_config(replica={'restore_status_file': '/run/wal-g/wal-fetch.status'})
+        assert build_pgconsul_config(config).restore_status_file == '/run/wal-g/wal-fetch.status'
 
     def test_stream_from_set(self):
         config = _full_config(**{'global': {'stream_from': 'upstream.example.com'}})

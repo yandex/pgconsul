@@ -175,7 +175,7 @@ _PGCONSUL_RAW: list[tuple[str, str, int]] = [
     (r'Error while using pg_rewind',
      'pg_rewind failed', 80),
     (r'rewind_fail\.flag|Could not rewind.*times, setting rewind-failed flag',
-     'Rewind failed flag set (max_rewind_retries exceeded)', 75),
+     'Rewind fail flag set', 75),
     (r'FAILOVER: Primary has died',
      'Failover triggered (primary unavailable)', 50),
     # Failover stuck in winner_selected (MDB-41951): winner never acquires the

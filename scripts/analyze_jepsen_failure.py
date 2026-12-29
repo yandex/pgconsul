@@ -29,7 +29,7 @@ _SIGNALS = {
     _ZK_STARTUP_ERROR: "ZooKeeper connection failed during pgconsul startup",
     "Could not promote me as a new primary": "PostgreSQL promotion failed",
     "ACTION-FAILED": "Cluster recovery action failed",
-    "rewind_fail.flag": "pg_rewind retry limit was reached",
+    "rewind_fail.flag": "Rewind fail flag set",
     "AlreadyLocked": "pgconsul PID lock prevented startup",
     "ModuleNotFoundError": "pgconsul package import failed",
 }

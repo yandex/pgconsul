@@ -1,5 +1,6 @@
 import logging
 import os
+import subprocess
 
 from dataclasses import dataclass
 from configparser import RawConfigParser
@@ -50,8 +51,15 @@ class CommandManager:
     def promote(self, pgdata):
         return self._exec_command('promote', pgdata=pgdata)
 
-    def rewind(self, pgdata, primary_host):
-        return self._exec_command('rewind', pgdata=pgdata, primary_host=primary_host, save_output=True)
+    def rewind(self, pgdata: str, primary_host: str) -> int:
+        command = self._prepare_command('rewind', pgdata=pgdata, primary_host=primary_host)
+        # Drain output while pg_rewind runs so a full pipe cannot block it.
+        result = subprocess.run(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf-8', errors='replace')
+        log = logging.error if result.returncode else logging.debug
+        for line in result.stdout.splitlines():
+            if line:
+                log('%s', line)
+        return result.returncode
 
     def get_control_parameter(self, pgdata, parameter, preproc=None, log=True):
         command = self._prepare_command('get_control_parameter', pgdata=pgdata, argument=parameter)

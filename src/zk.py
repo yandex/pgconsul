@@ -76,7 +76,6 @@ class Zookeeper(object):
     ELECTION_VOTE_PATH = 'election_vote/%s'
 
     MEMBERS_PATH = 'all_hosts'
-    SIMPLE_PRIMARY_SWITCH_TRY_PATH = f'{MEMBERS_PATH}/%s/tried_remaster'
     HOST_PRIO_PATH = f'{MEMBERS_PATH}/%s/prio'
     HOST_OP_PATH = f'{MEMBERS_PATH}/%s/op'
     HOST_REPLICS_INFO_PATH = f'{MEMBERS_PATH}/%s/replics_info'
@@ -477,9 +476,6 @@ class Zookeeper(object):
     def _get_host_prio_path(self, hostname=None):
         return helpers.get_host_path(self.HOST_PRIO_PATH, hostname)
 
-    def _get_simple_primary_switch_try_path(self, hostname=None):
-        return helpers.get_host_path(self.SIMPLE_PRIMARY_SWITCH_TRY_PATH, hostname)
-
     def _get_ssn_value_path(self, hostname=None):
         return helpers.get_host_path(self.SSN_VALUE_PATH, hostname)
 
@@ -596,7 +592,7 @@ class Zookeeper(object):
         return helpers.get_host_path(self.HOST_OP_PATH, hostname)
 
     def get_host_op(self, hostname=None):
-        return self.noexcept_get(self._get_host_op_path(hostname))
+        return self.get(self._get_host_op_path(hostname))
 
     def write_host_op(self, op: str, hostname=None) -> bool:
         return self.noexcept_write(self._get_host_op_path(hostname), op, need_lock=False)
@@ -920,31 +916,6 @@ class Zookeeper(object):
     def write_host_prio(self, prio, hostname=None) -> bool:
         """Persist priority for hostname (current host if None)."""
         return self.noexcept_write(self._get_host_prio_path(hostname), prio, need_lock=False)
-
-    # === Simple primary switch tracking ===
-
-    def get_simple_primary_switch_tried(self, hostname=None) -> bool:
-        """Return True if simple primary switch was already tried for hostname."""
-        return self.noexcept_get(self._get_simple_primary_switch_try_path(hostname)) == 'yes'
-
-    def set_simple_primary_switch_tried(self, hostname=None) -> None:
-        """Mark simple primary switch as tried for hostname."""
-        self.noexcept_write(self._get_simple_primary_switch_try_path(hostname), 'yes', need_lock=False)
-
-    def reset_simple_primary_switch_tried(self, hostname=None) -> None:
-        """Reset simple primary switch flag for hostname."""
-        if self.noexcept_get(self._get_simple_primary_switch_try_path(hostname)) != 'no':
-            self.noexcept_write(self._get_simple_primary_switch_try_path(hostname), 'no', need_lock=False)
-
-    # === Stream-source replica info ===
-
-    def get_stream_source_replics_info(self, stream_from: str) -> ReplicaInfos | None:
-        """Return replics_info for a non-HA replica's stream source host."""
-        path = '{member_path}/{hostname}/replics_info'.format(
-            member_path=self.MEMBERS_PATH, hostname=stream_from
-        )
-        data = self.noexcept_get(path, preproc=json.loads)
-        return None if data is None else [ReplicaInfo.from_dict(replica) for replica in data]
 
     # === Legacy cleanup ===
 

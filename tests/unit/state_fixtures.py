@@ -72,8 +72,13 @@ def state_cluster(monkeypatch):
 
 @pytest.fixture
 def state_consul(state_cluster, tmp_path):
+    return make_state_consul(state_cluster, tmp_path)
+
+
+def make_state_consul(state_cluster, tmp_path, *, pg_conn_failure_grace_period=10):
     config = PgconsulConfig(
         welcome_message='', working_dir=str(tmp_path), iteration_timeout=0.0,
+        pg_conn_failure_grace_period=pg_conn_failure_grace_period,
         update_prio_in_zk=False,
         use_replication_slots=False, replication_slots_polling=False, priority='100',
         stream_from=None, autofailover=False, switchover_replica_turn_timeout=0.0,
@@ -82,7 +87,6 @@ def state_consul(state_cluster, tmp_path):
         max_allowed_switchover_lag_ms=0,
         close_detached_after=0.0, start_pooler=False, recovery_timeout=0.0,
         primary_switch_disable_archive_restore=False,
-        primary_switch_checks=0,
         primary_unavailability_timeout=0.0, walreceiver_disable_timeout=0.0,
         min_failover_timeout=0.0, change_replication_type=False,
         sync_replication_in_maintenance=False, promote_checkpoint_sql=None,
@@ -103,7 +107,6 @@ def state_consul(state_cluster, tmp_path):
     db.pgpooler.side_effect = lambda action: (True, True) if action == 'status' else 0
     db.stop_postgresql.return_value = 0
     db.recovery_conf.return_value = 0
-    db.get_database_cluster_state.return_value = 'in archive recovery'
     db.is_host_unreachable.return_value = False
     db.change_replication_type.return_value = True
     zk = state_cluster.zk

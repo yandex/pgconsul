@@ -16,8 +16,7 @@ At the beginning of the iteration, PgConsul takes the following steps:
 Next, depending on the current Postgres role and settings, one of the functions is performed:
 
 * `primary_iter` handles every primary, including a primary with no HA replicas
-* `replica_iter' - replica in the HA cluster
-* `non_ha_replica_iter' - cascading replica
+* `replica_iter` handles both HA and cascading replicas
 * `dead_iter` - failed to get the current role, usually if Postgres is not available
 
 ### The primary's work scenario (`primary_iter')
@@ -62,28 +61,20 @@ When `change_replication_type` is enabled, the primary checks which HA replicas 
 
 Checks that the scheduled switch flag has been set in ZK and makes a switchover (`_do_primary_switchover`)
 
-### The HA replica's operation scenario (`replica_iter')
+### Replica iteration (`replica_iter`)
 
-If there is no connection to ZK, it does not do anything.
+Both HA and cascading replicas publish their HA membership, WAL receiver status and downstream replication statistics in ZooKeeper.
+Cascading replicas then proceed directly to `HostRecovery.tick()`, skipping elections.
 
-Records the current status in ZK:
-* is added/removed from the list of HA hosts
-* updates information about wal_receiver
-* updates information about his remarks
+HA replicas handle switchover and failover first. During switchover, side replicas follow the candidate.
+If there is no leader outside a switchover, HA replicas try to initiate failover and skip recovery for this iteration.
 
-Checks that the scheduled switch flag has been set in ZK and makes a switchover (`_accept_switchover`)
+Outside a switchover, an HA replica leaves the sync group if it cannot confirm streaming from the leader.
+This keeps a lagging replica from becoming the only election candidate in a two-host cluster.
 
-If no one holds the `leader_lock`, it initiates the failover procedure (`_accept_failover`)
-
-If the current replication source differs from the current one, the replica is rotated to a new primary (the one who holds the `leader_lock')
-
-If replication does not work for some reason, the replica leaves the quorum.
-This is important for 2-legged clusters, so that the lagging replica does not turn out to be the only candidate (and winner) in the primary elections. Next, the procedure for returning to the cluster is started (`replica_return`/`_return_to_cluster`)
-
-If everything is OK:
-* the replica opens access to the host for the client
-* returns to the quorum
-* configures slots for cascading replication
+`HostRecovery.tick()` selects the replication source and advances recovery one step.
+Once both sender and receiver confirm streaming, the replica can open the pooler and manage downstream slots.
+HA replicas rejoin the sync group outside a switchover.
 
 ### Recovering a stopped PostgreSQL instance (`dead_iter`)
 
