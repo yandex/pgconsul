@@ -23,8 +23,8 @@ Feature: Check maintenance mode
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         When we set value "enable" for key "/pgconsul/postgresql/maintenance" in zookeeper "zookeeper1"
-        And we wait "10.0" seconds
-        And we gracefully stop "postgres" in container "postgresql1"
+        Then zookeeper "zookeeper1" has key "/pgconsul/postgresql/maintenance/ts"
+        When we gracefully stop "postgres" in container "postgresql1"
         When we set value "disable" for key "/pgconsul/postgresql/maintenance" in zookeeper "zookeeper1"
         And we wait "10.0" seconds
         Then zookeeper "zookeeper1" has value "None" for key "/pgconsul/postgresql/maintenance"

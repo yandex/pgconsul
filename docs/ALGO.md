@@ -15,8 +15,7 @@ At the beginning of the iteration, PgConsul takes the following steps:
 
 Next, depending on the current Postgres role and settings, one of the functions is performed:
 
-* `primary_iter` is the primary in a HA cluster (it is the state of Postgres, not the possession of a `leader_lock`)
-* `single_node_primary_iter` is the primary in a non-HA (usually 1-node) cluster
+* `primary_iter` handles every primary, including a primary with no HA replicas
 * `replica_iter' - replica in the HA cluster
 * `non_ha_replica_iter' - cascading replica
 * `dead_iter` - failed to get the current role, usually if Postgres is not available
@@ -86,9 +85,8 @@ If everything is OK:
 * returns to the quorum
 * configures slots for cascading replication
 
-### The script of the broken (dead_iter)
+### Recovering a stopped PostgreSQL instance (`dead_iter`)
 
-In this situation, PgConsul is first and foremost:
-* closes against load (stops the Pooler)
-* withdraws from the quorum
-* releases the `leader_lock` if it was held before
+PgConsul stops the pooler, leaves the quorum and releases the leader lock if held.
+
+If there is no other leader and this host was the primary, PgConsul reads the local checkpoint timeline before restarting PostgreSQL. It defers startup if the timeline is unavailable or differs from the timeline recorded in ZooKeeper. This check also applies to a primary without HA replicas.

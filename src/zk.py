@@ -69,8 +69,6 @@ class Zookeeper(object):
     HOST_REPLICATION_SOURCES = 'replication_sources'
     TIMINGS_PATH = 'timing/%s'
 
-    SINGLE_NODE_PATH = 'is_single_node'
-
     ELECTION_ENTER_LOCK_PATH = 'enter_election'
     ELECTION_MANAGER_LOCK_PATH = 'epoch_manager'
     ELECTION_WINNER_PATH = 'election_winner'
@@ -344,7 +342,6 @@ class Zookeeper(object):
             current_promoting_host=self.get(self.CURRENT_PROMOTING_HOST),
             lock_version=self._zk_client.lock_version(self._lockpath),
             lock_holder=self.get_current_lock_holder(),
-            single_node=self.is_single_node(),
             timeline=self.get(self.TIMELINE_INFO_PATH, preproc=int),
             switchover=self.get_switchover_primary_info(),
             switchover_candidate=self.get(self.SWITCHOVER_CANDIDATE),
@@ -924,36 +921,6 @@ class Zookeeper(object):
         """Persist priority for hostname (current host if None)."""
         return self.noexcept_write(self._get_host_prio_path(hostname), prio, need_lock=False)
 
-    # === Single-node status methods ===
-
-    def is_single_node(self) -> bool:
-        """Return True if the single-node marker exists in ZK."""
-        return self.exists_path(self.SINGLE_NODE_PATH)
-
-    def set_single_node(self) -> None:
-        """Mark cluster as single-node in ZK."""
-        self.ensure_path(self.SINGLE_NODE_PATH)
-
-    def clear_single_node(self) -> None:
-        """Remove single-node marker from ZK."""
-        self.delete(self.SINGLE_NODE_PATH)
-
-    def update_single_node_status(self, role: str) -> bool | None:
-        """Update single-node marker in ZK. Returns new status, or None on error."""
-        if role == 'primary':
-            ha_hosts = self.get_ha_hosts()
-            if ha_hosts is None:
-                logging.error('Failed to update single node status because of empty ha host list.')
-                return None
-            is_single = len(ha_hosts) == 1
-            if is_single:
-                self.set_single_node()
-            else:
-                self.clear_single_node()
-            return is_single
-        else:
-            return self.is_single_node()
-
     # === Simple primary switch tracking ===
 
     def get_simple_primary_switch_tried(self, hostname=None) -> bool:
@@ -981,8 +948,10 @@ class Zookeeper(object):
 
     # === Legacy cleanup ===
 
-    def delete_legacy_timings_path(self) -> None:
-        """Delete mistakenly-created literal 'timing/%s' node."""
+    def delete_legacy_paths(self) -> None:
+        # Older replicas skip recovery while the old primary's marker exists.
+        self.delete('is_single_node')
+        # Older releases created a literal 'timing/%s' node.
         self.delete(self.TIMINGS_PATH, recursive=True)
 
     def get_alive_hosts(self, timeout=1, catch_except=True, all_hosts_timeout=None):
