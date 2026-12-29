@@ -123,7 +123,6 @@ class DbState(SparseRecord):
     replication_state: ReplicationState | None = None
     primary_fqdn: str | None = None
     connection_timed_out: bool = False
-    sessions_ratio: float | None = None
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> DbState:

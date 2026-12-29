@@ -899,17 +899,6 @@ def step_postgresql_empty_option(context, name, option):
     step_postgresql_option_has_value(context, name, '', option)
 
 
-@when('run in container "(?P<name>[a-zA-Z0-9_-]+)" "(?P<sessions>[0-9]+)" sessions with timeout (?P<timeout>[0-9]+)')
-@helpers.retry_on_assert
-def step_postgresql_make_sessions(context, name, sessions, timeout):
-    container = _get_container(context, name)
-    for connect in range(int(sessions)):
-        db = Postgres(
-            host=helpers.container_get_host(), port=helpers.container_get_tcp_port(container, 5432), async_=True
-        )
-        db.pg_sleep(timeout)
-
-
 @then('pgbouncer in container "(?P<name>[a-zA-Z0-9_-]+)" has value "(?P<value>[/a-zA-Z0-9_-]+)" for option "(?P<option>[a-zA-Z0-9_-]+)"')
 @helpers.retry_on_assert
 def step_pgbouncer_option_has_value(context, name, value, option):

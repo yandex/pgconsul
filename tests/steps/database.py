@@ -9,21 +9,17 @@ from copy import deepcopy
 import psycopg2
 from psycopg2.extras import RealDictCursor
 from psycopg2.errors import DuplicateObject
-import select
 
 
 class Postgres(object):
     def __init__(
-        self, host='localhost', dbname='postgres', user='postgres', port='5432', autocommit=True, async_=False
+        self, host='localhost', dbname='postgres', user='postgres', port='5432', autocommit=True
     ):
         self.conn = None
         try:
-            self.conn = psycopg2.connect(user=user, host=host, port=port, dbname=dbname, async_=async_)
+            self.conn = psycopg2.connect(user=user, host=host, port=port, dbname=dbname)
 
-            if async_:
-                self.wait(self.conn)
-            else:
-                self.conn.autocommit = autocommit
+            self.conn.autocommit = autocommit
             self.cursor = self.conn.cursor(cursor_factory=RealDictCursor)
         except Exception as error:
             assert False, error
@@ -42,16 +38,6 @@ class Postgres(object):
             return deepcopy(self.cursor.fetchone())['ping']
         except psycopg2.OperationalError:
             return False
-
-    def pg_sleep(self, timeout=1):
-        self.cursor.execute(
-            """
-            SELECT pg_sleep({timeout})
-        """.format(
-                timeout=timeout
-            )
-        )
-        return None
 
     def is_primary(self):
         self.cursor.execute(
@@ -178,15 +164,3 @@ class Postgres(object):
                 CREATE DATABASE {database}
             """.format(database=database)
             )
-
-    def wait(self, conn):
-        while True:
-            state = conn.poll()
-            if state == psycopg2.extensions.POLL_OK:
-                break
-            elif state == psycopg2.extensions.POLL_WRITE:
-                select.select([], [conn.fileno()], [])
-            elif state == psycopg2.extensions.POLL_READ:
-                select.select([conn.fileno()], [], [])
-            else:
-                raise psycopg2.OperationalError("poll() returned %s" % state)
