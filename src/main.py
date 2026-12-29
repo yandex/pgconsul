@@ -37,8 +37,6 @@ class PgconsulConfig:
     welcome_message: str
     working_dir: str
     iteration_timeout: float
-    quorum_commit: bool
-    use_lwaldump: bool
     update_prio_in_zk: bool
     use_replication_slots: bool
     replication_slots_polling: bool
@@ -147,15 +145,7 @@ class Pgconsul:
             if not self.db.is_ready_for_pg_rewind():
                 sys.exit(1)
 
-        if self.config.quorum_commit and not self.config.use_lwaldump:
-            logging.error('quorum_commit requires use_lwaldump')
-            sys.exit(1)
-
-        if (
-            self.db.is_alive()
-            and not self.db.check_extension_installed('lwaldump')
-            and self.config.use_lwaldump
-        ):
+        if self.db.is_alive() and not self.db.check_extension_installed('lwaldump'):
             logging.error("lwaldump is not installed")
             sys.exit(1)
 
@@ -1508,7 +1498,7 @@ class Pgconsul:
     def _make_election(self, replica_infos: ReplicaInfos) -> bool:
         election_timeout = self.config.election_timeout
         quorum_size = len(helpers.make_current_replics_quorum(replica_infos, self.zk.get_alive_hosts(all_hosts_timeout=election_timeout / 3)))
-        host_lsn = self.db.get_wal_receive_lsn() or '0'
+        host_lsn = self.db.lwaldump() or '0'
 
         election_lsn_read_sleep = self.config.election_lsn_read_sleep
         if election_lsn_read_sleep:
@@ -2038,8 +2028,6 @@ def build_pgconsul_config(config: RawConfigParser) -> PgconsulConfig:
         welcome_message=config.get('global', 'welcome_message', fallback=''),
         working_dir=config.get('global', 'working_dir'),
         iteration_timeout=config.getfloat('global', 'iteration_timeout'),
-        quorum_commit=config.getboolean('global', 'quorum_commit'),
-        use_lwaldump=config.getboolean('global', 'use_lwaldump'),
         update_prio_in_zk=config.getboolean('global', 'update_prio_in_zk'),
         use_replication_slots=config.getboolean('global', 'use_replication_slots'),
         replication_slots_polling=config.getboolean('global', 'replication_slots_polling'),

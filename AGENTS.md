@@ -221,7 +221,7 @@ decorator to new `pg.py` methods; raise `PostgresConnectionError` instead.
 - Supported modes: `sync`, `async`, `quorum`
 - `ReplicationManager` handles switching between modes
 - `quorum_removal_delay` (0–120 sec) — delay before removing a replica from the quorum list
-- When `quorum_commit = true`, `use_lwaldump = true` is required
+- Failover requires the `lwaldump` extension. Blocking switchovers wait for quorum member locks.
 
 ### Failover vs Switchover
 

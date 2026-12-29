@@ -54,7 +54,7 @@ def postgres(tmp_path, monkeypatch):
                     'show synchronous_standby_names': [('',)],
                     'show primary_conninfo': [('host=leader',)],
                     'show archive_mode': [('on',)],
-                    "select * from pg_extension where extname = 'lwaldump'": [],
+                    "select * from pg_extension where extname = 'lwaldump'": [('lwaldump',)],
                 }
                 if 'from pg_stat_replication' in sql or 'from pg_stat_wal_receiver' in sql:
                     response = []
@@ -75,7 +75,7 @@ def postgres(tmp_path, monkeypatch):
 
     monkeypatch.setattr('src.pg.psycopg2.connect', connect)
     config = PostgresConfig(
-        conn_string='host=localhost port=5432 dbname=postgres', use_lwaldump=False,
+        conn_string='host=localhost port=5432 dbname=postgres',
         working_dir=str(tmp_path), recovery_filepath='recovery.conf', use_replication_slots=False,
         standalone_pooler=False, pooler_conn_timeout=1.0, pooler_addr='localhost',
         pooler_port=6432, postgres_timeout=5.0, iteration_timeout=0.0,
@@ -111,7 +111,7 @@ def consul(postgres, zookeeper, tmp_path, monkeypatch):
     monkeypatch.setattr('signal.signal', lambda *args: None)
     config = SimpleNamespace(
         welcome_message='', working_dir=str(tmp_path), pg_conn_failure_grace_period=10,
-        quorum_commit=False, use_lwaldump=False, stream_from=None, iteration_timeout=0,
+        stream_from=None, iteration_timeout=0,
     )
     return Pgconsul(config, postgres.db, zookeeper[0], MagicMock(), MagicMock(), MagicMock(), MagicMock())
 

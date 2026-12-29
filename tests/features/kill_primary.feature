@@ -9,7 +9,6 @@ Feature: Destroy primary in various scenarios
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -50,7 +49,6 @@ Feature: Destroy primary in various scenarios
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -108,7 +106,6 @@ Feature: Destroy primary in various scenarios
                 global:
                     priority: 0
                     use_replication_slots: '<use_slots>'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -178,7 +175,6 @@ Feature: Destroy primary in various scenarios
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                     drop_slot_countdown: 10
                 primary:
                     change_replication_type: 'yes'

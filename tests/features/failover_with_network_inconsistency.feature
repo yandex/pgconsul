@@ -13,8 +13,6 @@ Feature: Failover with network inconsistency
                     election_timeout: 15
                     update_prio_in_zk: 'yes'
                     autofailover: 'yes'
-                    quorum_commit: 'yes'
-                    use_lwaldump: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 6
@@ -90,8 +88,6 @@ Feature: Failover with network inconsistency
                     election_timeout: 30
                     update_prio_in_zk: 'yes'
                     autofailover: 'yes'
-                    quorum_commit: 'yes'
-                    use_lwaldump: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 6
@@ -189,8 +185,6 @@ Feature: Failover with network inconsistency
                     election_timeout: 30
                     update_prio_in_zk: 'yes'
                     autofailover: 'yes'
-                    quorum_commit: 'yes'
-                    use_lwaldump: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 6
@@ -263,8 +257,6 @@ Feature: Failover with network inconsistency
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
-                global:
-                    quorum_commit: 'yes'
                 replica:
                     min_failover_timeout: 1
         """

@@ -74,7 +74,7 @@ def state_cluster(monkeypatch):
 def state_consul(state_cluster, tmp_path):
     config = PgconsulConfig(
         welcome_message='', working_dir=str(tmp_path), iteration_timeout=0.0,
-        quorum_commit=False, use_lwaldump=False, update_prio_in_zk=False,
+        update_prio_in_zk=False,
         use_replication_slots=False, replication_slots_polling=False, priority='100',
         stream_from=None, autofailover=False, switchover_replica_turn_timeout=0.0,
         switchover_rollback_timeout=0.0,

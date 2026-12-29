@@ -10,7 +10,6 @@ import logging
 from functools import partial
 import os
 import re
-import signal
 import selectors
 import socket
 import struct
@@ -81,7 +80,6 @@ def wait_async_operation(conn, deadline: float) -> None:
 @dataclass
 class PostgresConfig:
     conn_string: str
-    use_lwaldump: bool
     working_dir: str
     recovery_filepath: str
     use_replication_slots: bool
@@ -555,39 +553,11 @@ class Postgres(object):
         return ReplicationState(mode='sync', synchronous_standby_names=res[0])
 
     def lwaldump(self):
-        """Protected from kill -9 postgres"""
+        """Read the local WAL position from disk even after a PostgreSQL crash."""
         query = """SELECT pg_wal_lsn_diff(
                 public.lwaldump(),
                 '0/00000000')::bigint"""
         return self._exec_query(query).fetchone()[0]
-
-    def get_wal_receive_lsn(self):
-        """Get WAL receive LSN as an integer offset.
-
-        Raises:
-            PostgresConnectionError: if the DB connection is lost.
-        """
-        if self.config.use_lwaldump:
-            return self.lwaldump()
-        query = """SELECT pg_wal_lsn_diff(
-                pg_last_wal_receive_lsn(),
-                '0/00000000')::bigint"""
-        return self._exec_query(query).fetchone()[0]
-
-    def check_walsender(self, replics_info: ReplicaInfos, holder_fqdn):
-        """Check walsender in sync state and sync holder is same."""
-        if not replics_info:
-            return True
-        holder_app_name = helpers.app_name_from_fqdn(holder_fqdn)
-        for replica in replics_info:
-            if replica.require('sync_state') == 'sync' and replica.require('application_name') != holder_app_name:
-                logging.warning('It seems sync replica and sync replica holder are different. Killing walsender.')
-                try:
-                    os.kill(int(replica.require('pid')), signal.SIGTERM)
-                except (ValueError, ProcessLookupError, PermissionError) as exc:
-                    logging.error('Failed to kill walsender: %s', repr(exc))
-                break
-        return True
 
     def check_walreceiver(self) -> bool:
         """Check if walreceiver is running via pg_stat_wal_receiver.
@@ -1148,10 +1118,6 @@ class Postgres(object):
         self._alter_system_set_param('primary_conninfo', reset=True)
         self.reload()
 
-    def _wal_receiver_timeout(self) -> int:
-        cursor = self._exec_query("SELECT setting::int/1000 from pg_settings where name = 'wal_receiver_timeout';")
-        return int(cursor.fetchone()[0])
-
     def is_wal_receiver_disabled(self) -> bool:
         return self._get_param_value('primary_conninfo') == ''
 
@@ -1213,7 +1179,6 @@ def build_postgres_config(config: RawConfigParser) -> PostgresConfig:
     """Build PostgresConfig from the 'global' section of an INI config."""
     return PostgresConfig(
         conn_string=config.get('global', 'local_conn_string'),
-        use_lwaldump=config.getboolean('global', 'use_lwaldump') or config.getboolean('global', 'quorum_commit'),
         working_dir=config.get('global', 'working_dir'),
         recovery_filepath=config.get('global', 'recovery_conf_rel_path'),
         use_replication_slots=config.getboolean('global', 'use_replication_slots'),

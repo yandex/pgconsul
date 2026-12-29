@@ -18,8 +18,6 @@ def _full_config(**section_overrides) -> RawConfigParser:
         'working_dir': '/var/lib/pgconsul',
         'iteration_timeout': '5.0',
         'pg_conn_failure_grace_period': '17',
-        'quorum_commit': 'no',
-        'use_lwaldump': 'no',
         'update_prio_in_zk': 'yes',
         'use_replication_slots': 'no',
         'replication_slots_polling': 'no',
@@ -79,8 +77,6 @@ class TestBuildPgconsulConfig:
         assert cfg.working_dir == '/var/lib/pgconsul'
         assert cfg.iteration_timeout == 5.0
         assert cfg.pg_conn_failure_grace_period == 17
-        assert cfg.quorum_commit is False
-        assert cfg.use_lwaldump is False
         assert cfg.update_prio_in_zk is True
         assert cfg.use_replication_slots is False
         assert cfg.replication_slots_polling is False

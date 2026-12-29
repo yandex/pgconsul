@@ -8,7 +8,6 @@ Feature: Quorum removal delay
                     priority: 0
                     use_replication_slots: 'yes'
                     autofailover: 'no'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     quorum_removal_delay: 40
@@ -49,7 +48,6 @@ Feature: Quorum removal delay
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     quorum_removal_delay: 5
@@ -91,7 +89,6 @@ Feature: Quorum removal delay
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     quorum_removal_delay: 0

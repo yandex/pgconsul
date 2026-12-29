@@ -9,7 +9,6 @@ Feature: Multiple replicas follow the new primary after failover
                     priority: 0
                     use_replication_slots: '<use_slots>'
                     election_timeout: 20
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
