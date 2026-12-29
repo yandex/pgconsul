@@ -6,7 +6,7 @@ Feature: Replicas priority
     # Test should expect postgresql3 as new master, not one of postgresql2 and postgresql3.
     # And than fix main code
     @wip
-    Scenario Outline: Asynchronous replica with higher priority promoted if replicas have same LSN
+    Scenario Outline: Failover with quorum replicas of different priorities
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
@@ -15,10 +15,9 @@ Feature: Replicas priority
                     use_replication_slots: '<use_slots>'
                     quorum_commit: 'yes'
                 primary:
-                    change_replication_type: 'no'
+                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
-                    allow_potential_data_loss: 'yes'
                     primary_unavailability_timeout: 1
                     primary_switch_checks: 1
                     min_failover_timeout: 1
@@ -44,13 +43,8 @@ Feature: Replicas priority
                             priority: 2
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
-        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"
-        """
-          - client_hostname: pgconsul_postgresql2_1.pgconsul_pgconsul_net
-            state: streaming
-          - client_hostname: pgconsul_postgresql3_1.pgconsul_pgconsul_net
-            state: streaming
-        """
+        Then container "postgresql2" is in quorum group
+        And container "postgresql3" is in quorum group
         When we stop container "postgresql1"
         Then we remember which of "postgresql2,postgresql3" became primary as "new_primary" and the other as "new_replica"
         Then zookeeper "zookeeper1" has holder "pgconsul_new_primary_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
@@ -82,7 +76,6 @@ Feature: Replicas priority
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
-                    allow_potential_data_loss: 'no'
                     primary_unavailability_timeout: 1
                     primary_switch_checks: 1
                     min_failover_timeout: 1

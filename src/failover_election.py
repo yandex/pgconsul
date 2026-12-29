@@ -56,7 +56,6 @@ class FailoverElection(object):
         timeout: int,
         replics_info: ReplicaInfos,
         replication_manager: ReplicationManager,
-        allow_data_loss: bool,
         host_priority: int,
         host_lsn: str,
         quorum_size: int,
@@ -65,7 +64,6 @@ class FailoverElection(object):
         self._timeout = timeout
         self._replica_infos = replics_info
         self._replication_manager = replication_manager
-        self._allow_data_loss = allow_data_loss
         self._host_priority = host_priority
         self._host_lsn = host_lsn
         self._quorum_size = quorum_size
@@ -114,12 +112,8 @@ class FailoverElection(object):
         if len(votes) < self._quorum_size:
             logging.error('Not enough votes for quorum.')
             return False
-        is_promote_safe = self._replication_manager.is_promote_safe(
-            votes,
-            replica_infos=self._replica_infos,
-        )
-        if not self._allow_data_loss and not is_promote_safe:
-            logging.error('Sync replica vote is required but was not found.')
+        if not self._replication_manager.is_promote_safe(votes, self._replica_infos):
+            logging.error('Not enough votes from the synchronous quorum.')
             return False
         return True
 

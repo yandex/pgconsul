@@ -8,12 +8,12 @@ Feature: Replication slots
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
+                    quorum_commit: 'yes'
                     drop_slot_countdown: 10
                 primary:
-                    change_replication_type: 'no'
+                    change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
-                    allow_potential_data_loss: 'yes'
                     primary_unavailability_timeout: 1
                     primary_switch_checks: 1
                     min_failover_timeout: 1
@@ -38,15 +38,8 @@ Feature: Replication slots
                         global:
                             priority: 1
         """
-        Then zookeeper "zookeeper1" has following values for key "/pgconsul/postgresql/replics_info"
-        """
-          - client_hostname: pgconsul_postgresql2_1.pgconsul_pgconsul_net
-            state: streaming
-            sync_state: async
-          - client_hostname: pgconsul_postgresql3_1.pgconsul_pgconsul_net
-            state: streaming
-            sync_state: async
-        """
+        Then container "postgresql2" is in quorum group
+        And container "postgresql3" is in quorum group
         Then container "postgresql1" has following replication slots
         """
           - slot_name: pgconsul_postgresql2_1_pgconsul_pgconsul_net

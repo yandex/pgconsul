@@ -52,7 +52,6 @@ class PgconsulConfig:
     do_consecutive_primary_switch: bool
     max_allowed_switchover_lag_ms: int
     # [replica]
-    allow_potential_data_loss: bool
     close_detached_after: float
     start_pooler: bool
     recovery_timeout: float
@@ -152,12 +151,8 @@ class Pgconsul:
             if not self.db.is_ready_for_pg_rewind():
                 sys.exit(1)
 
-        if (
-            self.config.quorum_commit
-            and not self.config.use_lwaldump
-            and not self.config.allow_potential_data_loss
-        ):
-            logging.error("Using quorum_commit allow only with use_lwaldump or with allow_potential_data_loss")
+        if self.config.quorum_commit and not self.config.use_lwaldump:
+            logging.error('quorum_commit requires use_lwaldump')
             sys.exit(1)
 
         if (
@@ -1573,13 +1568,7 @@ class Pgconsul:
             logging.error('Unable to get replics info from ZK.')
             return False
 
-        allow_data_loss = self.config.allow_potential_data_loss
-        logging.info(f'Data loss is: {allow_data_loss}')
-        is_promote_safe = self._replication_manager.is_promote_safe(
-            self.zk.get_alive_hosts(),
-            replica_infos=replica_infos,
-        )
-        if not allow_data_loss and not is_promote_safe:
+        if not self._replication_manager.is_promote_safe(self.zk.get_alive_hosts(), replica_infos):
             logging.warning('Promote is not allowed with given configuration.')
             return False
 
@@ -1594,9 +1583,9 @@ class Pgconsul:
         if not self.db.disable_wal_receiver(disable_timeout):
             return False
 
-        return self._make_election(replica_infos, allow_data_loss)
+        return self._make_election(replica_infos)
 
-    def _make_election(self, replica_infos: ReplicaInfos, allow_data_loss: bool) -> bool:
+    def _make_election(self, replica_infos: ReplicaInfos) -> bool:
         election_timeout = self.config.election_timeout
         quorum_size = len(helpers.make_current_replics_quorum(replica_infos, self.zk.get_alive_hosts(all_hosts_timeout=election_timeout / 3)))
         host_lsn = self.db.get_wal_receive_lsn() or '0'
@@ -1611,7 +1600,6 @@ class Pgconsul:
             election_timeout,
             replica_infos,
             self._replication_manager,
-            allow_data_loss,
             int(self.config.priority),
             host_lsn,
             quorum_size,
@@ -1632,9 +1620,6 @@ class Pgconsul:
         replica_infos = self._get_extended_replica_infos()
         if replica_infos is None:
             return None
-        if self.config.allow_potential_data_loss:
-            app_name_map = {helpers.app_name_from_fqdn(host): host for host in self.zk.get_ha_hosts()}
-            return app_name_map.get(helpers.get_oldest_replica(replica_infos))
         return self._replication_manager.get_ensured_sync_replica(replica_infos)
 
     def _get_extended_replica_infos(self) -> ReplicaInfos | None:
@@ -2056,11 +2041,8 @@ class Pgconsul:
             return False
         max_allowed_lag_ms = self.config.max_allowed_switchover_lag_ms
         if replay_lag > max_allowed_lag_ms:
-            if not self.config.allow_potential_data_loss:
-                logging.warning("Replica %s cannot be primary for switchover, max allowed lag %sms", switchover_candidate, max_allowed_lag_ms)
-                return False
-            else:
-                logging.warning("Replica %s has replay lag %s and allow data loss", switchover_candidate, replay_lag)
+            logging.warning("Replica %s cannot be primary for switchover, max allowed lag %sms", switchover_candidate, max_allowed_lag_ms)
+            return False
         return True
 
     def _wait_for_new_master_and_return_to_cluster(self, timeout=60):
@@ -2154,7 +2136,6 @@ def build_pgconsul_config(config: RawConfigParser) -> PgconsulConfig:
         do_consecutive_primary_switch=config.getboolean('global', 'do_consecutive_primary_switch'),
         max_allowed_switchover_lag_ms=config.getint('global', 'max_allowed_switchover_lag_ms'),
         # [replica]
-        allow_potential_data_loss=config.getboolean('replica', 'allow_potential_data_loss'),
         close_detached_after=config.getfloat('replica', 'close_detached_after'),
         start_pooler=config.getboolean('replica', 'start_pooler'),
         recovery_timeout=config.getfloat('replica', 'recovery_timeout'),

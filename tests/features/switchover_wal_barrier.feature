@@ -12,7 +12,6 @@ Feature: Switchover WAL barrier
                 primary:
                     change_replication_type: 'yes'
                 replica:
-                    allow_potential_data_loss: 'no'
                     primary_unavailability_timeout: 2
                     min_failover_timeout: 120
                 debug:

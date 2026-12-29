@@ -99,7 +99,6 @@ def read_config(filename=None, options=None):
             'start_pooler': 'yes',
             'primary_switch_checks': 3,
             'min_failover_timeout': 3600,
-            'allow_potential_data_loss': 'no',
             'recovery_timeout': 60,
             'can_delayed': 'no',
             'primary_switch_restart': 'yes',

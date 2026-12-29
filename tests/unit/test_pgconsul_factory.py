@@ -35,7 +35,6 @@ def _full_config(**section_overrides) -> RawConfigParser:
     }
     global_defaults.update(section_overrides.pop('global', {}))
     replica_defaults = {
-        'allow_potential_data_loss': 'no',
         'close_detached_after': '0.0',
         'start_pooler': 'yes',
         'recovery_timeout': '30.0',
@@ -97,7 +96,6 @@ class TestBuildPgconsulConfig:
         assert cfg.election_timeout == 10
         assert cfg.do_consecutive_primary_switch is False
         assert cfg.max_allowed_switchover_lag_ms == 1000
-        assert cfg.allow_potential_data_loss is False
         assert cfg.close_detached_after == 0.0
         assert cfg.start_pooler is True
         assert cfg.recovery_timeout == 30.0

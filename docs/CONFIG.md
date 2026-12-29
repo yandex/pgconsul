@@ -4,7 +4,7 @@ Pay special attention to the following:
 
 1. With `change_replication_type = yes`, the primary switches to asynchronous replication if no HA replica streams WAL for `before_async_unavailability_timeout` seconds. Set `change_replication_type = no` to disable automatic switching.
 
-2. The `allow_potential_data_loss` parameter assumes switching the primary even if none of the replicas is synchronous (i.e., with data loss). In this case, the replica with the older xlog position becomes a new primary.
+2. Failover requires votes from a majority of the last recorded synchronous quorum. If the quorum is empty, automatic failover is unavailable. When `quorum_commit = yes`, set `use_lwaldump = yes` and install the `lwaldump` extension.
 
 #### Sample configuration with a description
 
@@ -123,9 +123,6 @@ primary_switch_checks = 5
 
 # Interval (sec) during which new failover attempts are not allowed. The counter is started after the last failover.
 min_failover_timeout = 3600
-
-# Allow a failover if a cluster has no synchronous replicas.
-allow_potential_data_loss = no
 
 # Cluster instance recovery timeout. Once the set threshold is reached, pg_rewind is started.
 recovery_timeout = 60

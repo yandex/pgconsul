@@ -113,7 +113,7 @@ def test_primary_publishes_replica_snapshot_only_for_matching_timeline(state_con
 ])
 def test_switchover_selects_candidate_using_known_ha_priorities(state_consul, state_cluster, stored_priority, other_priority, expected_winner):
     cluster = state_cluster
-    state_consul.config.allow_potential_data_loss = True
+    cluster.zk.write_quorum(['host1', 'host2'])
     cluster.holders.update({'leader': ['me'], 'alive/me': ['me'], 'alive/host1': ['host1'], 'alive/host2': ['host2']})
     rows = [
         {'application_name': 'host1', 'state': 'streaming', 'write_location_diff': 0, 'replay_lag_msec': 0, 'priority': 99},

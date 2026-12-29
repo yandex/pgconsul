@@ -26,7 +26,7 @@ def test_election_publishes_winner_by_lsn_then_priority(rows, winner):
     ]
     zk.try_acquire_lock.return_value = True
     replicas = [ReplicaInfo(application_name='host1'), ReplicaInfo(application_name='host2')]
-    election = FailoverElection(zk, 0, replicas, MagicMock(), False, 100, '0/B', 1)
+    election = FailoverElection(zk, 0, replicas, MagicMock(), 100, '0/B', 1)
     with patch('src.helpers.get_hostname', return_value=winner or 'host1'), patch('src.failover_election.time.sleep'):
         assert election.make_election(election_loser_timeout=0) is (winner is not None)
     if winner is None:
@@ -61,6 +61,7 @@ def test_election_filters_unknown_and_missing_votes_before_selecting_winner(stat
     cluster = state_cluster
     for host in ('host1', 'host2', 'host3'):
         cluster.records[f'all_hosts/{host}/ha'] = ''
+    cluster.zk.write_quorum(['host1'])
     # Non-HA hosts must not supply a winning vote or satisfy the quorum.
     cluster.records.update({'election_vote/unknown/lsn': '999', 'election_vote/unknown/prio': '999'})
     rows = [ReplicaInfo.from_dict({'state':'streaming', **row}) for row in [
@@ -83,6 +84,6 @@ def test_election_filters_unknown_and_missing_votes_before_selecting_winner(stat
     replication = ReplicationManager(
         ReplicationManagerConfig(100, 0.0, 0.0, 0.0), state_consul.db, cluster.zk,
     )
-    election = FailoverElection(cluster.zk, 1, rows, replication, True, 100, '0/A', quorum_size)
+    election = FailoverElection(cluster.zk, 1, rows, replication, 100, '0/A', quorum_size)
     assert election.make_election(election_loser_timeout=0) is False
     assert cluster.records.get('election_winner') == winner
