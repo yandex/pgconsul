@@ -12,6 +12,7 @@ import socket
 import sys
 import logging
 import random
+from collections import Counter
 from configparser import RawConfigParser
 from contextlib import closing
 
@@ -63,9 +64,10 @@ def entry():
         if opts.command is not None:
             select_zk_host(conf)
         if opts.action is switchover and opts.excluded_prefixes and not opts.reset:
-            opts.destination = select_switchover_destination(opts.excluded_prefixes, conf)
-            if opts.destination is None:
+            selected = select_switchover_destination(opts.excluded_prefixes, conf)
+            if selected is None:
                 return
+            opts.primary, opts.destination = selected
         opts.action(opts, conf)
     except (KeyboardInterrupt, EOFError):
         logging.error('abort')
@@ -296,7 +298,7 @@ def switchover(opts, conf):
         sys.exit(1)
 
 
-def select_switchover_destination(excluded_prefixes: tuple[str, ...], conf: RawConfigParser) -> str | None:
+def select_switchover_destination(excluded_prefixes: tuple[str, ...], conf: RawConfigParser) -> tuple[str, str] | None:
     with create_zk(config=conf) as zk:
         primary = zk.get_current_lock_holder()
         if primary is None:
@@ -311,31 +313,36 @@ def select_switchover_destination(excluded_prefixes: tuple[str, ...], conf: RawC
         no_candidate = f'No eligible HA replica outside the excluded host prefixes ({", ".join(excluded_prefixes)}).'
         if not hosts:
             raise SwitchoverException(no_candidate)
-        hosts_by_app = {helpers.app_name_from_fqdn(host): host for host in hosts}
+        member_apps = {host: helpers.app_name_from_fqdn(host) for host in zk.get_members(catch_except=False) or ()}
+        app_counts = Counter(member_apps.values())
+        hosts_by_app = {app: host for host, app in member_apps.items() if host in hosts and app_counts[app] == 1}
 
         candidates = []
         for replica in zk.get_replics_info() or ():
             host = hosts_by_app.get(replica.application_name or '')
-            if host is None or replica.state != 'streaming' or replica.replay_lag_msec is None:
+            if host is None or replica.state != 'streaming' or replica.replay_lag_msec is None or replica.write_location_diff is None:
                 continue
             if zk.is_host_alive(host, timeout=1):
-                candidates.append((host, replica.replay_lag_msec))
+                candidates.append((host, replica.write_location_diff))
 
         lowest_lag = min((lag for _, lag in candidates), default=None)
         if lowest_lag is None:
             raise SwitchoverException(no_candidate)
         best_hosts = [host for host, lag in candidates if lag == lowest_lag]
-        if len(best_hosts) == 1:
-            return best_hosts[0]
+        destination = best_hosts[0]
+        if len(best_hosts) > 1:
+            priorities = {}
+            for host in best_hosts:
+                priority = zk.get_host_prio(host)
+                if priority is not None:
+                    priorities[host] = int(priority)
+            if not priorities:
+                raise SwitchoverException(f'No priority available for tied replicas ({", ".join(best_hosts)}).')
+            destination = max(priorities, key=priorities.__getitem__)
 
-        priorities = {}
-        for host in best_hosts:
-            priority = zk.get_host_prio(host)
-            if priority is not None:
-                priorities[host] = int(priority)
-        if not priorities:
-            raise SwitchoverException(f'No priority available for tied replicas ({", ".join(best_hosts)}).')
-        return max(priorities, key=priorities.__getitem__)
+        if zk.get_current_lock_holder() != primary:
+            raise SwitchoverException(f'{primary} no longer holds the leader lock')
+        return primary, destination
 
 
 def failover(opts, conf):
