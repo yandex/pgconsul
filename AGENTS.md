@@ -58,9 +58,9 @@ Every second, `pgconsul` executes `run_iteration()`:
 3. Updates maintenance status
 4. Depending on the current role, calls:
    - `primary_iter()` — if the node is the primary
-   - `replica_iter()` — if the node is an HA replica
-   - `non_ha_replica_iter()` — if the node is a cascading replica
+   - `replica_iter()` — for both HA and cascading replicas
    - `dead_iter()` — if PostgreSQL is unavailable
+5. Calls `HostRecovery.tick()` after role dispatch. It checks whether the current snapshots allow recovery.
 
 ---
 
@@ -221,7 +221,7 @@ decorator to new `pg.py` methods; raise `PostgresConnectionError` instead.
 - Supported modes: `sync`, `async`, `quorum`
 - `ReplicationManager` handles switching between modes
 - `quorum_removal_delay` (0–120 sec) — delay before removing a replica from the quorum list
-- When `quorum_commit = true`, `use_lwaldump = true` is required
+- Failover requires the `lwaldump` extension. Blocking switchovers wait for quorum member locks.
 
 ### Failover vs Switchover
 
@@ -231,8 +231,8 @@ decorator to new `pg.py` methods; raise `PostgresConnectionError` instead.
 
 ### Rewind-fail Flag
 
-- If `pg_rewind` fails more than `max_rewind_retries` times, the file `.pgconsul_rewind_fail.flag` is created
-- When this flag exists, pgconsul refuses to start — manual intervention is required
+- pgconsul requests a rebuild by creating `.pgconsul_rewind_fail.flag` in `working_dir`. Stalled WAL replay can trigger a rebuild even without a rewind attempt.
+- While the flag exists, pgconsul releases the leader lock and skips normal iterations until the rebuild script removes the flag.
 
 ---
 

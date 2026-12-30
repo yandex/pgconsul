@@ -58,7 +58,6 @@ Feature: Test that tests infrastructure works correctly.
             pgconsul.conf:
                 global:
                     use_replication_slots: 'no'
-                    quorum_commit: 'yes'
                 commands:
                     generate_recovery_conf: /usr/local/bin/gen_rec_conf_without_slot.sh %m %p
         """

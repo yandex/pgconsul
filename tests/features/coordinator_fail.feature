@@ -8,7 +8,6 @@ Feature: Check availability on coordinator failure
                 global:
                     priority: 0
                     use_replication_slots: '<use_slots>'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -63,7 +62,6 @@ Feature: Check availability on coordinator failure
                 global:
                     priority: 0
                     use_replication_slots: '<use_slots>'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1

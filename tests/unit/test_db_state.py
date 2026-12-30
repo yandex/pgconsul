@@ -13,7 +13,8 @@ from src import helpers
 from src.main import Pgconsul
 from src.types import DbState, ZkState
 from src.pg import Postgres, PostgresConfig
-from src.zk import Zookeeper, ZookeeperConfig
+from src.zk import Zookeeper, ZookeeperConfig, ZookeeperException
+from src.zk_client import ZkConnectionClosedError
 from tests.unit.state_samples import DB_DEFAULTS, LEGACY_REPLICA_ROW
 
 
@@ -54,7 +55,7 @@ def postgres(tmp_path, monkeypatch):
                     'show synchronous_standby_names': [('',)],
                     'show primary_conninfo': [('host=leader',)],
                     'show archive_mode': [('on',)],
-                    "select * from pg_extension where extname = 'lwaldump'": [],
+                    "select * from pg_extension where extname = 'lwaldump'": [('lwaldump',)],
                 }
                 if 'from pg_stat_replication' in sql or 'from pg_stat_wal_receiver' in sql:
                     response = []
@@ -75,7 +76,7 @@ def postgres(tmp_path, monkeypatch):
 
     monkeypatch.setattr('src.pg.psycopg2.connect', connect)
     config = PostgresConfig(
-        conn_string='host=localhost port=5432 dbname=postgres', use_lwaldump=False,
+        conn_string='host=localhost port=5432 dbname=postgres',
         working_dir=str(tmp_path), recovery_filepath='recovery.conf', use_replication_slots=False,
         standalone_pooler=False, pooler_conn_timeout=1.0, pooler_addr='localhost',
         pooler_port=6432, postgres_timeout=5.0, iteration_timeout=0.0,
@@ -96,7 +97,12 @@ def zookeeper(zk_transport):
     client = zk_transport
     client.lock_version.return_value = None
     client.get.side_effect = data.get
-    client.write.side_effect = lambda path, value, **kwargs: data.__setitem__(path, value)
+
+    def write(path, value, **kwargs):
+        data[path] = value
+        return True
+
+    client.write.side_effect = write
     client.ensure_path.return_value = True
     client.exists.side_effect = lambda path: path in data
     client.get_children.return_value = []
@@ -111,7 +117,7 @@ def consul(postgres, zookeeper, tmp_path, monkeypatch):
     monkeypatch.setattr('signal.signal', lambda *args: None)
     config = SimpleNamespace(
         welcome_message='', working_dir=str(tmp_path), pg_conn_failure_grace_period=10,
-        quorum_commit=False, use_lwaldump=False, stream_from=None, iteration_timeout=0,
+        stream_from=None, iteration_timeout=0,
     )
     return Pgconsul(config, postgres.db, zookeeper[0], MagicMock(), MagicMock(), MagicMock(), MagicMock())
 
@@ -158,8 +164,26 @@ def test_historical_replica_row_survives_cache_and_zk_readers(postgres, zookeepe
     assert json.loads(cache.read_text())['replics_info'] == [row]
     data['replics_info'] = json.dumps([row])
     data['all_hosts/leader/replics_info'] = json.dumps([row])
-    for replicas in (zk.get_replics_info(), zk.get_host_replics_info('leader'), zk.get_stream_source_replics_info('leader')):
+    for replicas in (zk.get_replics_info(), zk.get_host_replics_info('leader')):
         assert replicas[0].to_dict() == row
+
+
+def test_get_state_propagates_failover_read_error(zookeeper, zk_transport):
+    zk, data = zookeeper
+    data['timeline'] = '7'
+    zk_transport.make_lock.return_value.contenders.return_value = ['leader']
+    assert zk.get_state().has_stable_leader
+    data['failover_state'] = 'promoting'
+    assert not zk.get_state().has_stable_leader
+
+    def read(path):
+        if path == 'failover_state':
+            raise ZkConnectionClosedError()
+        return data.get(path)
+
+    zk_transport.get.side_effect = read
+    with pytest.raises(ZookeeperException):
+        zk.get_state()
 
 
 def test_unvalidated_timeline_survives_daemon_snapshot(consul, zookeeper):
@@ -283,7 +307,7 @@ def test_host_stat_does_not_turn_unknown_replicas_into_empty_publication(legacy,
     data[receiver_path] = '{"status":"streaming"}'
     consul.write_host_stat('host1', DbState.from_dict({**legacy, 'wal_receiver': None}))
     assert json.loads(data[replicas_path]) == ([] if publish else [{'application_name': 'existing'}])
-    assert json.loads(data[receiver_path]) == {'status': 'streaming'}
+    assert json.loads(data[receiver_path]) is None
 
 
 @pytest.mark.parametrize('legacy, publish, ssn', [

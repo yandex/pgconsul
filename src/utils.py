@@ -46,7 +46,6 @@ class Switchover:
         # called from outside of the CLI utility.
         if conf is None:
             conf = read_config({'config_file': config_path})
-        self._conf = conf
         self._primary_unavailability_timeout = conf.getfloat('replica', 'primary_unavailability_timeout')
         lock_contender_name = None
         if from_cli:
@@ -119,8 +118,7 @@ class Switchover:
         state = self.state()
         self._log.debug('full state: %s', state)
         self._wait_for_replicas(ha_group, min_replicas)
-        if self._conf.getboolean('global', 'quorum_commit'):
-            self._wait_for_sync_group(ha_group, min_replicas)
+        self._wait_for_sync_group(ha_group, min_replicas)
         # We delete all zk states after switchover complete
         self._log.info('switchover finished, zk status "%s"', state.progress)
         result = state.progress is None

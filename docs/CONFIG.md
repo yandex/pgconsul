@@ -4,7 +4,9 @@ Pay special attention to the following:
 
 1. With `change_replication_type = yes`, the primary switches to asynchronous replication if no HA replica streams WAL for `before_async_unavailability_timeout` seconds. Set `change_replication_type = no` to disable automatic switching.
 
-2. Failover requires votes from a majority of the last recorded synchronous quorum. If the quorum is empty, automatic failover is unavailable. When `quorum_commit = yes`, set `use_lwaldump = yes` and install the `lwaldump` extension.
+2. Install the `lwaldump` extension on every host. Failover uses `public.lwaldump()` to read the local WAL position and requires votes from a majority of the last recorded synchronous quorum. If the quorum is empty, automatic failover is unavailable.
+
+3. A blocking switchover waits for the required HA replicas to resume streaming and hold their quorum member locks. The former `quorum_commit` setting is ignored.
 
 #### Sample configuration with a description
 
@@ -62,7 +64,11 @@ use_replication_slots = yes
 # # %p is the full path to the recovery.conf file
 generate_recovery_conf = /usr/local/yandex/populate_recovery_conf.py -s -r -p %p %m
 
-# Maximum number pg_rewind retries. Once this number is reached, pgysnc sets a flag and aborts (see)
+# After this many failed pg_rewind attempts, pgconsul requests a rebuild via
+# .pgconsul_rewind_fail.flag in working_dir. Stalled WAL replay can also
+# trigger a rebuild without pg_rewind. Only the presence of the file matters.
+# The rebuild script clears the host's rewind operation in ZooKeeper and removes
+# the flag so pgconsul can resume normal iterations.
 max_rewind_retries = 3
 
 # Whether connection pooler is used as a standalone instance
@@ -102,9 +108,6 @@ change_replication_type = yes
 # The timer resets when any HA replica resumes streaming. Set to 0 to switch immediately.
 before_async_unavailability_timeout = 15
 
-# Number of checks after which the old primary becomes a replica of the new primary.
-primary_switch_checks = 3
-
 # Delay in seconds before removing a replica from quorum after it loses the quorum lock in ZooKeeper.
 # Values: 0 (immediate removal, default), 1-120 (delayed removal).
 # Recommended: 30-60 seconds for protection against transient network issues.
@@ -118,14 +121,24 @@ failover_checks = 3
 # Whether to start connection pooler on the replica if no anomalies are detected.
 start_pooler = yes
 
-# Number of checks after which the replica will change the primary (replication source).
-primary_switch_checks = 5
-
 # Interval (sec) during which new failover attempts are not allowed. The counter is started after the last failover.
 min_failover_timeout = 3600
 
-# Cluster instance recovery timeout. Once the set threshold is reached, pg_rewind is started.
+# Seconds without progress in WAL replay, startup or archive restore.
+# Confirmed divergence triggers an immediate rewind. If it persists after rewind, request a rebuild immediately.
+# At timeout, a replica with SQL available and matching history needs a rebuild only if the source is ahead.
+# Without SQL, try pg_rewind first and give startup a fresh interval before requesting a rebuild.
+# If no postmaster appears after rewind, retry pg_start every min(recovery_timeout, 60) seconds.
+# Failed service commands alone do not trigger a rebuild.
 recovery_timeout = 60
+
+# Optional path to the last WAL segment requested from the archive.
+# Set it to the same path as WALG_DAEMON_WAL_FETCH_STATUS_FILE on the local WAL-G daemon.
+# For example, /run/wal-g/wal-fetch.status. The pgconsul user must be able to read it.
+# WAL-G writes the segment name and request count, e.g. 00000001000000000000007C 3.
+# Only a change of segment resets the timeout. Retries of the same WAL do not.
+# Leave empty to track progress using WAL replay and the startup process alone.
+restore_status_file =
 
 # Number of primary availability check retries via the PG protocol before a failover is run.
 # Relevant if there is no connectivity between ZK and the current primary.
@@ -140,6 +153,8 @@ debug_wal_barrier_wait_file =
 # Keep all PostgreSQL lifecycle commands under the same service manager.
 pg_start = sudo systemctl start postgresql-10
 pg_stop = sudo systemctl stop postgresql-10
-# Used for the first stop during switchover, before releasing the leader lock.
+# During switchover, pgconsul runs pg_stop_nowait before releasing the leader lock
+# and pg_stop afterwards to wait for shutdown.
+# With %w in pg_stop, both stop commands are derived from it using -w and -W.
 pg_stop_nowait = sudo systemctl stop --no-block postgresql-10
 ```

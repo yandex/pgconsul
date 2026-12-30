@@ -68,14 +68,14 @@ def load_json_or_default(data):
     return json.loads(data)
 
 
-def subprocess_popen(cmd, log_cmd=True):
+def subprocess_popen(cmd, log_cmd=True, *, env=None):
     """
     subprocess popen wrapper
     """
     try:
         if log_cmd:
             logging.debug('Running command: %s', cmd)
-        return subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        return subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     except Exception:
         logging.exception("Could not run command '%s'", cmd)
         return None

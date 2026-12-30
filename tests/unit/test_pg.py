@@ -29,11 +29,10 @@ from src.pg import Postgres, PostgresConfig, wait_async_operation
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _make_config(**overrides) -> PostgresConfig:
+def _make_config() -> PostgresConfig:
     """Return a minimal PostgresConfig suitable for unit tests."""
-    defaults = dict(
+    return PostgresConfig(
         conn_string='host=localhost port=5432 dbname=postgres user=postgres',
-        use_lwaldump=False,
         working_dir='/tmp',
         recovery_filepath='/tmp/recovery.conf',
         use_replication_slots=False,
@@ -44,47 +43,28 @@ def _make_config(**overrides) -> PostgresConfig:
         postgres_timeout=5.0,
         iteration_timeout=5.0,
     )
-    defaults.update(overrides)
-    return PostgresConfig(**defaults)
 
 
-def _make_postgres(conn=None, mock_cmd=None) -> Postgres:
-    """
-    Create a Postgres instance without touching a real DB.
-
-    Both psycopg2.connect and CommandManager are mocked so __init__ succeeds.
-    """
+def _make_postgres(mock_cmd=None, pgdata='/data/pg') -> Postgres:
+    """Supply the local server's role and data directory through the SQL driver."""
     if mock_cmd is None:
         mock_cmd = MagicMock()
-        mock_cmd.list_clusters.return_value = []
-
-    config = _make_config()
+    mock_cmd.list_clusters.return_value = []
 
     with patch('src.pg.psycopg2.connect') as mock_connect:
-        if conn is not None:
-            mock_connect.return_value = conn
-        else:
-            fake_conn = MagicMock()
-            fake_conn.cursor.return_value = MagicMock()
-            mock_connect.return_value = fake_conn
-
-        with patch.object(Postgres, 'get_role', return_value='primary'), \
-             patch.object(Postgres, '_get_pgdata_path', return_value='/data/pg'):
-            pg = Postgres(config, mock_cmd)
-
-    return pg
+        cursor = mock_connect.return_value.cursor.return_value
+        cursor.fetchone.side_effect = [(False,), (pgdata,)]
+        return Postgres(_make_config(), mock_cmd)
 
 
 def test_rewind_restores_archive_access_before_running_pg_rewind(tmp_path):
+    (tmp_path / 'PG_VERSION').write_text('14\n')
     auto_conf = tmp_path / 'postgresql.auto.conf'
     auto_conf.write_text("restore_command = '/bin/false'\nprimary_conninfo = ''\nwork_mem = '4MB'\n")
     cmd = MagicMock()
-    pg = _make_postgres(mock_cmd=cmd)
-    pg.pgdata = str(tmp_path)
+    pg = _make_postgres(mock_cmd=cmd, pgdata=str(tmp_path))
 
     def rewind(pgdata, primary_host):
-        assert pgdata == str(tmp_path)
-        assert primary_host == 'new-primary'
         config = auto_conf.read_text()
         assert 'restore_command' not in config
         assert 'primary_conninfo' not in config
@@ -93,10 +73,11 @@ def test_rewind_restores_archive_access_before_running_pg_rewind(tmp_path):
 
     cmd.rewind.side_effect = rewind
     assert pg.do_rewind('new-primary') == 0
-    cmd.rewind.assert_called_once()
+    cmd.rewind.assert_called_once_with(str(tmp_path), 'new-primary')
 
 
 def test_reset_wal_sources_stopped_removes_copied_primary_slot(tmp_path):
+    (tmp_path / 'PG_VERSION').write_text('14\n')
     auto_conf = tmp_path / 'postgresql.auto.conf'
     auto_conf.write_text(
         "restore_command = '/bin/false'\n"
@@ -104,8 +85,7 @@ def test_reset_wal_sources_stopped_removes_copied_primary_slot(tmp_path):
         "primary_slot_name = 'source_slot'\n"
         "work_mem = '4MB'\n"
     )
-    pg = _make_postgres()
-    pg.pgdata = str(tmp_path)
+    pg = _make_postgres(pgdata=str(tmp_path))
 
     assert pg.reset_wal_sources_stopped()
     config = auto_conf.read_text()
@@ -250,43 +230,6 @@ class TestGetWalReceiverInfo:
         with patch.object(pg, '_get', side_effect=PostgresConnectionError("db down")):
             with pytest.raises(PostgresConnectionError):
                 pg._get_wal_receiver_info()
-
-
-class TestGetWalReceiveLsn:
-    """get_wal_receive_lsn raises PostgresConnectionError on DB error."""
-
-    def test_returns_lsn_value(self):
-        """Returns LSN integer from pg_last_wal_receive_lsn diff."""
-        pg = _make_postgres()
-        cur = MagicMock()
-        cur.fetchone.return_value = (12345678,)
-        with patch.object(pg, '_exec_query', return_value=cur):
-            result = pg.get_wal_receive_lsn()
-        assert result == 12345678
-
-    def test_raises_on_connection_error(self):
-        """PostgresConnectionError propagates — no None returned."""
-        pg = _make_postgres()
-        with patch.object(pg, '_exec_query', side_effect=PostgresConnectionError("db down")):
-            with pytest.raises(PostgresConnectionError):
-                pg.get_wal_receive_lsn()
-
-    def test_raises_via_lwaldump_on_connection_error(self):
-        """When use_lwaldump=True, PostgresConnectionError from lwaldump propagates."""
-        config = _make_config(use_lwaldump=True)
-        mock_cmd = MagicMock()
-        mock_cmd.list_clusters.return_value = []
-        with patch('src.pg.psycopg2.connect') as mock_connect:
-            fake_conn = MagicMock()
-            fake_conn.cursor.return_value = MagicMock()
-            mock_connect.return_value = fake_conn
-            with patch.object(Postgres, 'get_role', return_value='replica'), \
-                 patch.object(Postgres, '_get_pgdata_path', return_value='/data/pg'):
-                pg = Postgres(config, mock_cmd)
-
-        with patch.object(pg, 'lwaldump', side_effect=PostgresConnectionError("db down")):
-            with pytest.raises(PostgresConnectionError):
-                pg.get_wal_receive_lsn()
 
 
 # ---------------------------------------------------------------------------
@@ -740,29 +683,6 @@ class TestCheckpoint:
         with patch.object(pg, '_exec_without_result', return_value=True) as mock_exec:
             pg.checkpoint(query='CHECKPOINT;')
         mock_exec.assert_called_once_with('CHECKPOINT;')
-
-
-class TestCheckWalreceiver:
-
-    def test_returns_true_when_streaming(self):
-        pg = _make_postgres()
-        cur = MagicMock()
-        cur.fetchall.return_value = [(1234,)]
-        with patch.object(pg, '_exec_query', return_value=cur):
-            assert pg.check_walreceiver() is True
-
-    def test_returns_false_when_not_streaming(self):
-        pg = _make_postgres()
-        cur = MagicMock()
-        cur.fetchall.return_value = []
-        with patch.object(pg, '_exec_query', return_value=cur):
-            assert pg.check_walreceiver() is False
-
-    def test_raises_on_connection_error(self):
-        pg = _make_postgres()
-        with patch.object(pg, '_exec_query', side_effect=PostgresConnectionError("db down")):
-            with pytest.raises(PostgresConnectionError):
-                pg.check_walreceiver()
 
 
 class TestWaitForPrimaryRole:

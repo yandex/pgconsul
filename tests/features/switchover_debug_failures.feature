@@ -8,7 +8,6 @@ Feature: Targeted switchover
                global:
                    priority: 0
                    use_replication_slots: 'yes'
-                   quorum_commit: 'yes'
                primary:
                    change_replication_type: 'yes'
                    primary_switch_checks: 3
@@ -70,7 +69,6 @@ Feature: Targeted switchover
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 3

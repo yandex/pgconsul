@@ -43,7 +43,6 @@ class Zookeeper(object):
 
     PRIMARY_LOCK_PATH = 'leader'
     LAST_PRIMARY_PATH = 'last_leader'
-    PRIMARY_SWITCH_LOCK_PATH = 'remaster'
 
     QUORUM_PATH = 'quorum'
     QUORUM_MEMBER_LOCK_PATH = f'{QUORUM_PATH}/members/%s'
@@ -70,8 +69,6 @@ class Zookeeper(object):
     HOST_REPLICATION_SOURCES = 'replication_sources'
     TIMINGS_PATH = 'timing/%s'
 
-    SINGLE_NODE_PATH = 'is_single_node'
-
     ELECTION_ENTER_LOCK_PATH = 'enter_election'
     ELECTION_MANAGER_LOCK_PATH = 'epoch_manager'
     ELECTION_WINNER_PATH = 'election_winner'
@@ -79,7 +76,6 @@ class Zookeeper(object):
     ELECTION_VOTE_PATH = 'election_vote/%s'
 
     MEMBERS_PATH = 'all_hosts'
-    SIMPLE_PRIMARY_SWITCH_TRY_PATH = f'{MEMBERS_PATH}/%s/tried_remaster'
     HOST_PRIO_PATH = f'{MEMBERS_PATH}/%s/prio'
     HOST_OP_PATH = f'{MEMBERS_PATH}/%s/op'
     HOST_REPLICS_INFO_PATH = f'{MEMBERS_PATH}/%s/replics_info'
@@ -345,7 +341,6 @@ class Zookeeper(object):
             current_promoting_host=self.get(self.CURRENT_PROMOTING_HOST),
             lock_version=self._zk_client.lock_version(self._lockpath),
             lock_holder=self.get_current_lock_holder(),
-            single_node=self.is_single_node(),
             timeline=self.get(self.TIMELINE_INFO_PATH, preproc=int),
             switchover=self.get_switchover_primary_info(),
             switchover_candidate=self.get(self.SWITCHOVER_CANDIDATE),
@@ -481,9 +476,6 @@ class Zookeeper(object):
     def _get_host_prio_path(self, hostname=None):
         return helpers.get_host_path(self.HOST_PRIO_PATH, hostname)
 
-    def _get_simple_primary_switch_try_path(self, hostname=None):
-        return helpers.get_host_path(self.SIMPLE_PRIMARY_SWITCH_TRY_PATH, hostname)
-
     def _get_ssn_value_path(self, hostname=None):
         return helpers.get_host_path(self.SSN_VALUE_PATH, hostname)
 
@@ -600,7 +592,7 @@ class Zookeeper(object):
         return helpers.get_host_path(self.HOST_OP_PATH, hostname)
 
     def get_host_op(self, hostname=None):
-        return self.noexcept_get(self._get_host_op_path(hostname))
+        return self.get(self._get_host_op_path(hostname))
 
     def write_host_op(self, op: str, hostname=None) -> bool:
         return self.noexcept_write(self._get_host_op_path(hostname), op, need_lock=False)
@@ -925,65 +917,12 @@ class Zookeeper(object):
         """Persist priority for hostname (current host if None)."""
         return self.noexcept_write(self._get_host_prio_path(hostname), prio, need_lock=False)
 
-    # === Single-node status methods ===
-
-    def is_single_node(self) -> bool:
-        """Return True if the single-node marker exists in ZK."""
-        return self.exists_path(self.SINGLE_NODE_PATH)
-
-    def set_single_node(self) -> None:
-        """Mark cluster as single-node in ZK."""
-        self.ensure_path(self.SINGLE_NODE_PATH)
-
-    def clear_single_node(self) -> None:
-        """Remove single-node marker from ZK."""
-        self.delete(self.SINGLE_NODE_PATH)
-
-    def update_single_node_status(self, role: str) -> bool | None:
-        """Update single-node marker in ZK. Returns new status, or None on error."""
-        if role == 'primary':
-            ha_hosts = self.get_ha_hosts()
-            if ha_hosts is None:
-                logging.error('Failed to update single node status because of empty ha host list.')
-                return None
-            is_single = len(ha_hosts) == 1
-            if is_single:
-                self.set_single_node()
-            else:
-                self.clear_single_node()
-            return is_single
-        else:
-            return self.is_single_node()
-
-    # === Simple primary switch tracking ===
-
-    def get_simple_primary_switch_tried(self, hostname=None) -> bool:
-        """Return True if simple primary switch was already tried for hostname."""
-        return self.noexcept_get(self._get_simple_primary_switch_try_path(hostname)) == 'yes'
-
-    def set_simple_primary_switch_tried(self, hostname=None) -> None:
-        """Mark simple primary switch as tried for hostname."""
-        self.noexcept_write(self._get_simple_primary_switch_try_path(hostname), 'yes', need_lock=False)
-
-    def reset_simple_primary_switch_tried(self, hostname=None) -> None:
-        """Reset simple primary switch flag for hostname."""
-        if self.noexcept_get(self._get_simple_primary_switch_try_path(hostname)) != 'no':
-            self.noexcept_write(self._get_simple_primary_switch_try_path(hostname), 'no', need_lock=False)
-
-    # === Stream-source replica info ===
-
-    def get_stream_source_replics_info(self, stream_from: str) -> ReplicaInfos | None:
-        """Return replics_info for a non-HA replica's stream source host."""
-        path = '{member_path}/{hostname}/replics_info'.format(
-            member_path=self.MEMBERS_PATH, hostname=stream_from
-        )
-        data = self.noexcept_get(path, preproc=json.loads)
-        return None if data is None else [ReplicaInfo.from_dict(replica) for replica in data]
-
     # === Legacy cleanup ===
 
-    def delete_legacy_timings_path(self) -> None:
-        """Delete mistakenly-created literal 'timing/%s' node."""
+    def delete_legacy_paths(self) -> None:
+        # Older replicas skip recovery while the old primary's marker exists.
+        self.delete('is_single_node')
+        # Older releases created a literal 'timing/%s' node.
         self.delete(self.TIMINGS_PATH, recursive=True)
 
     def get_alive_hosts(self, timeout=1, catch_except=True, all_hosts_timeout=None):

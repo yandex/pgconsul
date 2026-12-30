@@ -12,7 +12,6 @@ def _make_postgres() -> Postgres:
     postgres = Postgres.__new__(Postgres)
     postgres.config = PostgresConfig(
         conn_string='host=localhost connect_timeout=99 dbname=postgres',
-        use_lwaldump=False,
         working_dir='/tmp',
         recovery_filepath='recovery.conf',
         use_replication_slots=False,
