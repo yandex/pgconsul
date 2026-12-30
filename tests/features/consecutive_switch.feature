@@ -1,14 +1,13 @@
-Feature: Check that replicas change primary consecutively
+Feature: Multiple replicas follow the new primary after failover
 
     @switchover
-    Scenario Outline: Change consecutively on failover
+    Scenario Outline: Three replicas reconnect without pg_rewind
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
                 global:
                     priority: 0
                     use_replication_slots: '<use_slots>'
-                    do_consecutive_primary_switch: 'yes'
                     election_timeout: 20
                     quorum_commit: 'yes'
                 primary:

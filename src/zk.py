@@ -43,7 +43,6 @@ class Zookeeper(object):
 
     PRIMARY_LOCK_PATH = 'leader'
     LAST_PRIMARY_PATH = 'last_leader'
-    PRIMARY_SWITCH_LOCK_PATH = 'remaster'
 
     QUORUM_PATH = 'quorum'
     QUORUM_MEMBER_LOCK_PATH = f'{QUORUM_PATH}/members/%s'

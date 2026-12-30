@@ -22,7 +22,6 @@ Feature: Failover with network inconsistency
                     primary_unavailability_timeout: 2
                     primary_switch_checks: 10
                     min_failover_timeout: 1
-                    primary_switch_restart: 'no'
                 plugins:
                     wals_to_upload: 100
                 debug:
@@ -100,7 +99,6 @@ Feature: Failover with network inconsistency
                     primary_unavailability_timeout: 2
                     primary_switch_checks: 10
                     min_failover_timeout: 1
-                    primary_switch_restart: 'no'
                     walreceiver_disable_timeout: -1
                 plugins:
                     wals_to_upload: 100
@@ -200,7 +198,6 @@ Feature: Failover with network inconsistency
                     primary_unavailability_timeout: 2
                     primary_switch_checks: 10
                     min_failover_timeout: 1
-                    primary_switch_restart: 'no'
                     walreceiver_disable_timeout: 5
                 plugins:
                     wals_to_upload: 100
