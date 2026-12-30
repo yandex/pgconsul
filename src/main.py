@@ -115,7 +115,6 @@ class Pgconsul:
         register_sigterm_handler()
 
         self.checks = RecoveryChecks()
-        self._is_single_node: bool | None = False
         self.notifier = sdnotify.Notifier()
         self._master_lost_ts: float|None = None
         self._primary_healthcheck_host: str | None = None
@@ -199,8 +198,7 @@ class Pgconsul:
             if not self.zk.write_host_prio(my_prio):
                 return False
 
-        # clear path created by mistake
-        self.zk.delete_legacy_timings_path()
+        self.zk.delete_legacy_paths()
 
         return True
 
@@ -270,17 +268,12 @@ class Pgconsul:
                 self.db.pgpooler('stop')
                 self.db.stop_archiving_wal()
                 return
-            if role == 'primary' and self._update_replication_on_maintenance_enter() and not self._is_single_node:
-                return
-            # Write current ts to zk on maintenance enabled, it's be dropped on disable
-            maintenance_ts = self.zk.get_maintenance_ts()
-            if maintenance_ts is None:
+            if role == 'primary':
+                self._update_replication_on_maintenance_enter()
+            if self.zk.get_maintenance_ts() is None:
                 self.zk.write_maintenance_ts()
-            # Write current primary to zk on maintenance enabled, it's be dropped on disable
-            current_primary = self.zk.get_maintenance_primary()
-            primary_fqdn = db_state.primary_fqdn
-            if current_primary is None and primary_fqdn is not None:
-                self.zk.write_maintenance_primary(primary_fqdn)
+            if db_state.primary_fqdn is not None and self.zk.get_maintenance_primary() is None:
+                self.zk.write_maintenance_primary(db_state.primary_fqdn)
         elif maintenance_status == 'disable' or maintenance_status == '':
             # maintenance node exists with 'disable' value, we are not in maintenance now
             # and should delete this node. We delete it recursively, we don't won't to wait
@@ -302,18 +295,11 @@ class Pgconsul:
         else:
             logging.error('ALARM: unexpected maintenance status, %s', maintenance_status)
 
-    def _update_replication_on_maintenance_enter(self):
-        if not self.config.change_replication_type:
-            # Replication type change is restricted, we do nothing here
-            return True
-        if self.config.sync_replication_in_maintenance:
-            # It is allowed to have sync replication in maintenance here
-            return True
-        current_replication = self.db.get_replication_state()
-        if current_replication.mode == 'async':
-            # Ok, it is already async
-            return True
-        return self._replication_manager.change_replication_to_async()
+    def _update_replication_on_maintenance_enter(self) -> None:
+        if not self.config.change_replication_type or self.config.sync_replication_in_maintenance:
+            return
+        if self.db.get_replication_state().mode != 'async':
+            self._replication_manager.change_replication_to_async()
 
     def run_iteration(self, my_prio):
         logging.info('Start iteration on host: %s', helpers.get_hostname())
@@ -381,7 +367,7 @@ class Pgconsul:
                 logging.debug(format_zk_state_for_log(zk_state))
             helpers.write_status_file(db_state, zk_state, self.config.working_dir)
             self.update_maintenance_status(db_state, zk_state)
-            self._zk_alive_refresh(role, db_state, zk_state)
+            self._zk_alive_refresh(role)
             if db_state.replication_state is not None:
                 self.zk.write_ssn_on_changes(db_state.replication_state.synchronous_standby_names)
             if self.is_in_maintenance:
@@ -390,7 +376,7 @@ class Pgconsul:
                 return None
         except ZookeeperException:
             logging.exception("Zookeeper exception while getting ZK state")
-            if role == 'primary' and not self.is_in_maintenance and not self._is_single_node:
+            if role == 'primary' and not self.is_in_maintenance:
                 logging.debug("Upper exception was for primary")
                 my_hostname = helpers.get_hostname()
                 self.resolve_zk_primary_lock(my_hostname)
@@ -408,10 +394,7 @@ class Pgconsul:
         if role is None:
             self.dead_iter(db_state, zk_state, is_in_terminal_state=terminal_state)
         elif role == 'primary':
-            if self._is_single_node:
-                self.single_node_primary_iter(db_state, zk_state)
-            else:
-                self.primary_iter(db_state, zk_state)
+            self.primary_iter(db_state, zk_state)
         elif role == 'replica':
             if stream_from:
                 self.non_ha_replica_iter(db_state, zk_state)
@@ -444,28 +427,6 @@ class Pgconsul:
         elif holder is not None:
             logging.warning('Lock in ZK is being held by %s. We should return to cluster here.', holder)
             self._return_to_cluster(holder, 'primary')
-
-    def single_node_primary_iter(self, db_state: DbState, zk_state: ZkState):
-        """
-        Iteration if local postgresql is single node
-        """
-        my_hostname = helpers.get_hostname()
-        logging.info('primary is in single node state')
-        if not self.zk.try_acquire_lock():
-            logging.warning('Failed to aquire primary lock.')
-            self.resolve_zk_primary_lock(my_hostname, close_master_without_lock=False)
-            return None
-        self._store_replics_info(db_state, zk_state)
-
-        self.zk.write_timeline(cast(int, db_state.require('timeline')))
-
-        self.db.ensure_pooler_started()
-        self.db.ensure_archiving_wal()
-
-        # Enable async replication
-        current_replication = self.db.get_replication_state()
-        if current_replication.mode != 'async':
-            self._replication_manager.change_replication_to_async()
 
     def primary_iter(self, db_state: DbState, zk_state: ZkState):
         """
@@ -598,10 +559,10 @@ class Pgconsul:
             self.zk.ensure_failover_must_be_reset()
             logging.info('Resetting failover failed, will try on next iteration.')
 
-    def resolve_zk_primary_lock(self, my_hostname, close_master_without_lock=True):
+    def resolve_zk_primary_lock(self, my_hostname):
         holder = self.zk.get_current_lock_holder()
         if holder is None:
-            if close_master_without_lock and self._replication_manager.should_close():
+            if self._replication_manager.should_close():
                 self.db.pgpooler('stop')
                 # We need to stop archiving WAL because when network connectivity
                 # returns, it can be another primary in cluster. We need to stop
@@ -963,10 +924,6 @@ class Pgconsul:
         holder = zk_state.lock_holder
         self.write_host_stat(my_hostname, db_state)
 
-        if self._is_single_node:
-            logging.error("HA replica shouldn't exist inside a single node cluster")
-            return None
-
         self._check_primary_ro_health(holder or db_state.primary_fqdn)
 
         replics_info = zk_state.replics_info
@@ -1032,10 +989,6 @@ class Pgconsul:
             logging.warning('Waiting for PostgreSQL to finish starting or stopping.')
             return None
 
-        if self._is_single_node:
-            logging.info('ACTION. We are in single mode, starting Postgres')
-            return self.db.start_postgresql()
-
         self._replication_manager.leave_sync_group()
         self.zk.release_if_hold(self.zk.PRIMARY_LOCK_PATH)
 
@@ -1050,9 +1003,6 @@ class Pgconsul:
         if holder and holder != helpers.get_hostname():
             last_op = self.zk.get_host_op(helpers.get_hostname())
             if role == 'replica' and last_primary and holder == last_primary and not helpers.is_op_destructive(last_op):
-                if not is_in_terminal_state:
-                    logging.warning('Waiting for postgres to finish starting or stopping.')
-                    return None
                 self._acquire_replication_source_slot_lock(last_primary)
                 logging.info('Seems that primary has not changed but PostgreSQL is dead. Starting it.')
                 return self.db.start_postgresql()
@@ -1865,8 +1815,8 @@ class Pgconsul:
         alive_replics_number = len([i for i in cast(ReplicaInfos, db_state.require('replics_info')) if i.require('state') == 'streaming'])
 
         ha_replics = self.zk.get_ha_replics(helpers.get_hostname())
-        if ha_replics is None:
-            logging.warning('HA replicas are empty, ignoring switchover')
+        if not ha_replics:
+            logging.warning('No HA replicas available, ignoring switchover')
             return None
         ha_replic_cnt = len(ha_replics)
 
@@ -2071,17 +2021,14 @@ class Pgconsul:
         # acquiring lock means replica failed to promote, its switchover failure - should return False
         return not self.zk.try_acquire_lock(allow_queue=True, timeout=timeout)
 
-    def _zk_alive_refresh(self, role, db_state: DbState, zk_state: ZkState):
+    def _zk_alive_refresh(self, role):
         self._replication_manager.drop_zk_fail_timestamp()
+        alive_path = self.zk.get_host_alive_lock_path()
         if role is None:
-            self.zk.release_lock(self.zk.get_host_alive_lock_path())
-        else:
-            self._is_single_node = self.zk.update_single_node_status(role)
-            if self._is_single_node is None:
-                return
-            if self.zk.get_current_lock_holder(self.zk.get_host_alive_lock_path()) is None:
-                logging.warning("I don't hold my alive lock, let's acquire it")
-                self.zk.try_acquire_lock(self.zk.get_host_alive_lock_path())
+            self.zk.release_lock(alive_path)
+        elif self.zk.get_current_lock_holder(alive_path) is None:
+            logging.warning("I don't hold my alive lock, let's acquire it")
+            self.zk.try_acquire_lock(alive_path)
 
     def _store_replics_info(self, db_state: DbState, zk_state: ZkState) -> bool:
         tli_res = None

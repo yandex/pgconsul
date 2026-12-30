@@ -242,8 +242,6 @@ _PGCONSUL_RAW: list[tuple[str, str, int]] = [
      'WAL corruption: incorrect prev-link', 70),
     (r'unexpected pageaddr.*in log segment',
      'WAL page address mismatch', 65),
-    (r'HA replica shouldn\'t exist inside a single node cluster',
-     'HA replica in single-node cluster', 15),
     (r'ZK.*session.*expired|Zookeeper.*session.*expired',
      'ZooKeeper session expired', 50),
     # Python runtime crash in pgconsul itself — an unhandled exception
