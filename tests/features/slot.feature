@@ -8,7 +8,6 @@ Feature: Replication slots
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                     drop_slot_countdown: 10
                 primary:
                     change_replication_type: 'yes'

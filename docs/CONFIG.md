@@ -4,7 +4,9 @@ Pay special attention to the following:
 
 1. With `change_replication_type = yes`, the primary switches to asynchronous replication if no HA replica streams WAL for `before_async_unavailability_timeout` seconds. Set `change_replication_type = no` to disable automatic switching.
 
-2. Failover requires votes from a majority of the last recorded synchronous quorum. If the quorum is empty, automatic failover is unavailable. When `quorum_commit = yes`, set `use_lwaldump = yes` and install the `lwaldump` extension.
+2. Install the `lwaldump` extension on every host. Failover uses `public.lwaldump()` to read the local WAL position and requires votes from a majority of the last recorded synchronous quorum. If the quorum is empty, automatic failover is unavailable.
+
+3. A blocking switchover waits for the required HA replicas to resume streaming and hold their quorum member locks. The former `quorum_commit` setting is ignored.
 
 #### Sample configuration with a description
 

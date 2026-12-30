@@ -13,8 +13,6 @@ Feature: Failover with network inconsistency
                     election_timeout: 15
                     update_prio_in_zk: 'yes'
                     autofailover: 'yes'
-                    quorum_commit: 'yes'
-                    use_lwaldump: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 6
@@ -22,7 +20,6 @@ Feature: Failover with network inconsistency
                     primary_unavailability_timeout: 2
                     primary_switch_checks: 10
                     min_failover_timeout: 1
-                    primary_switch_restart: 'no'
                 plugins:
                     wals_to_upload: 100
                 debug:
@@ -91,8 +88,6 @@ Feature: Failover with network inconsistency
                     election_timeout: 30
                     update_prio_in_zk: 'yes'
                     autofailover: 'yes'
-                    quorum_commit: 'yes'
-                    use_lwaldump: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 6
@@ -100,7 +95,6 @@ Feature: Failover with network inconsistency
                     primary_unavailability_timeout: 2
                     primary_switch_checks: 10
                     min_failover_timeout: 1
-                    primary_switch_restart: 'no'
                     walreceiver_disable_timeout: -1
                 plugins:
                     wals_to_upload: 100
@@ -191,8 +185,6 @@ Feature: Failover with network inconsistency
                     election_timeout: 30
                     update_prio_in_zk: 'yes'
                     autofailover: 'yes'
-                    quorum_commit: 'yes'
-                    use_lwaldump: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 6
@@ -200,7 +192,6 @@ Feature: Failover with network inconsistency
                     primary_unavailability_timeout: 2
                     primary_switch_checks: 10
                     min_failover_timeout: 1
-                    primary_switch_restart: 'no'
                     walreceiver_disable_timeout: 5
                 plugins:
                     wals_to_upload: 100
@@ -266,8 +257,6 @@ Feature: Failover with network inconsistency
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
-                global:
-                    quorum_commit: 'yes'
                 replica:
                     min_failover_timeout: 1
         """

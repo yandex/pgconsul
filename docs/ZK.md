@@ -57,9 +57,6 @@ It is used in quorum replication mode. It is held by a replica that is part of t
 * `ELECTION_MANAGER_LOCK_PATH` = `epoch_manager`
 It is used for selecting the most relevant replica during the failover process. One of the quorum members captures this lock and selects a replica with the maximum LSN. The rest of the participants simply provide their LSN. The lock is held throughout the selection.
 
-* `PRIMARY_SWITCH_LOCK_PATH` = `reprimary`
-This lock is taken by the replica (or former primary) when switching to a new primary. The lock is taken for the duration of the switch, so that no more than 1 replica is switched at a time.
-
 * `SWITCHOVER_LOCK_PATH` = `switchover/lock`
 This lock is taken by the CLI at the time of creating/clearing information about switchover in ZK. This lock is not involved in the primary switching process itself.
 

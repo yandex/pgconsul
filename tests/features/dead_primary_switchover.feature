@@ -9,7 +9,6 @@ Feature: Switchover with dead primary
                     priority: 0
                     use_replication_slots: 'yes'
                     autofailover: 'no'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 3
@@ -66,7 +65,6 @@ Feature: Switchover with dead primary
                     priority: 0
                     use_replication_slots: 'yes'
                     autofailover: 'no'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 3

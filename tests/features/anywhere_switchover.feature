@@ -1,14 +1,13 @@
 Feature: Check switchover
 
     @switchover
-    Scenario Outline: Check switchover <restart> restart
+    Scenario: Switch primary without restarting the other replica
         Given a "pgconsul" container common config
         """
             pgconsul.conf:
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 3
@@ -17,7 +16,6 @@ Feature: Check switchover
                     primary_switch_checks: 3
                     min_failover_timeout: 120
                     primary_unavailability_timeout: 2
-                    primary_switch_restart: '<primary_switch_restart>'
                 commands:
                     generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
         """
@@ -52,7 +50,7 @@ Feature: Check switchover
         And container "sw1_replica" is a replica of container "sw1_primary"
         And container "postgresql1" is a replica of container "sw1_primary"
         And postgresql in container "sw1_primary" was not restarted
-        And postgresql in container "sw1_replica" <restarted> restarted
+        And postgresql in container "sw1_replica" was not restarted
         And postgresql in container "postgresql1" was restarted
         And postgresql in container "postgresql1" was rewinded
         And postgresql in container "sw1_replica" was not rewinded
@@ -73,11 +71,6 @@ Feature: Check switchover
         And container "sw2_primary" is a replica of container "sw3_primary"
         And timing log in container "sw3_primary" contains "switchover,downtime"
 
-    Examples:
-        | restart | primary_switch_restart | restarted |
-        | with    | yes                    | was       |
-        | without | no                     | was not   |
-
     @switchover_failed_promote
     Scenario: Check failed promote on switchover
         Given a "pgconsul" container common config
@@ -88,7 +81,6 @@ Feature: Check switchover
                     use_replication_slots: 'yes'
                     postgres_timeout: 5
                     switchover_rollback_timeout: 5
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 3

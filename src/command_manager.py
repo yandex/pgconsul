@@ -1,4 +1,5 @@
 import logging
+import os
 
 from dataclasses import dataclass
 from configparser import RawConfigParser
@@ -55,7 +56,8 @@ class CommandManager:
     def get_control_parameter(self, pgdata, parameter, preproc=None, log=True):
         command = self._prepare_command('get_control_parameter', pgdata=pgdata, argument=parameter)
         logging.debug('Trying execute command: %s', command)
-        res = helpers.subprocess_popen(command, log_cmd=log)
+        # pg_controldata labels must match the English names used by the configured command.
+        res = helpers.subprocess_popen(command, log_cmd=log, env={**os.environ, 'LC_ALL': 'C'})
         if not res:
             return None
         (stdout, stderr) = res.communicate()

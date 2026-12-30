@@ -64,9 +64,6 @@ def read_config(filename=None, options=None):
             'pooler_conn_timeout': 1,
             'stream_from': None,
             'autofailover': 'yes',
-            'do_consecutive_primary_switch': 'no',
-            'quorum_commit': 'no',
-            'use_lwaldump': 'no',
             'zk_connect_max_delay': 60,
             'zk_auth': 'no',
             'zk_username': None,
@@ -100,8 +97,6 @@ def read_config(filename=None, options=None):
             'primary_switch_checks': 3,
             'min_failover_timeout': 3600,
             'recovery_timeout': 60,
-            'can_delayed': 'no',
-            'primary_switch_restart': 'yes',
             'primary_switch_disable_archive_restore': 'yes',
             'close_detached_after': 300,
             # How long to wait for walreceiver to actually stop after emptying primary_conninfo + reload.
@@ -127,7 +122,7 @@ def read_config(filename=None, options=None):
         'debug': {
             'election_loser_timeout': 0,  # Timeout for election losers. For test purposes only.
             'sleep_before_disable_walreceiver': 0,  # Sleep before disabling walreceiver in _can_do_failover. For test purposes only.
-            'election_lsn_read_sleep': 0,  # Sleep right after reading wal_receive_lsn for the election vote. For test purposes only.
+            'election_lsn_read_sleep': 0,  # Sleep after reading the local WAL position for the election vote. For test purposes only.
         },
     }
 

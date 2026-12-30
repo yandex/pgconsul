@@ -32,8 +32,6 @@ def _make_pgconsul():
         welcome_message='',
         working_dir='/tmp',
         iteration_timeout=0.0,
-        quorum_commit=False,
-        use_lwaldump=False,
         update_prio_in_zk=False,
         use_replication_slots=False,
         replication_slots_polling=False,
@@ -44,15 +42,12 @@ def _make_pgconsul():
         switchover_rollback_timeout=0.0,
         max_rewind_retries=0,
         election_timeout=0,
-        do_consecutive_primary_switch=False,
         max_allowed_switchover_lag_ms=0,
         close_detached_after=0.0,
         start_pooler=False,
         recovery_timeout=0.0,
-        can_delayed=False,
         primary_switch_disable_archive_restore=False,
         primary_switch_checks=0,
-        primary_switch_restart=False,
         primary_unavailability_timeout=0.0,
         walreceiver_disable_timeout=0.0,
         min_failover_timeout=0.0,
@@ -271,7 +266,7 @@ class TestMakeElection:
     def test_returns_false_without_sys_exit_on_election_error(self):
         from src.failover_election import ElectionError
         inst = self._make()
-        inst.db.get_wal_receive_lsn.return_value = 0
+        inst.db.lwaldump.return_value = 0
         inst.zk.get_alive_hosts.return_value = []
         with patch('src.main.helpers.make_current_replics_quorum', return_value=[]), \
              patch('src.main.FailoverElection') as MockElection:

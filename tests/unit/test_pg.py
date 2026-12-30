@@ -29,11 +29,10 @@ from src.pg import Postgres, PostgresConfig, wait_async_operation
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _make_config(**overrides) -> PostgresConfig:
+def _make_config() -> PostgresConfig:
     """Return a minimal PostgresConfig suitable for unit tests."""
-    defaults = dict(
+    return PostgresConfig(
         conn_string='host=localhost port=5432 dbname=postgres user=postgres',
-        use_lwaldump=False,
         working_dir='/tmp',
         recovery_filepath='/tmp/recovery.conf',
         use_replication_slots=False,
@@ -44,8 +43,6 @@ def _make_config(**overrides) -> PostgresConfig:
         postgres_timeout=5.0,
         iteration_timeout=5.0,
     )
-    defaults.update(overrides)
-    return PostgresConfig(**defaults)
 
 
 def _make_postgres(conn=None, mock_cmd=None) -> Postgres:
@@ -250,43 +247,6 @@ class TestGetWalReceiverInfo:
         with patch.object(pg, '_get', side_effect=PostgresConnectionError("db down")):
             with pytest.raises(PostgresConnectionError):
                 pg._get_wal_receiver_info()
-
-
-class TestGetWalReceiveLsn:
-    """get_wal_receive_lsn raises PostgresConnectionError on DB error."""
-
-    def test_returns_lsn_value(self):
-        """Returns LSN integer from pg_last_wal_receive_lsn diff."""
-        pg = _make_postgres()
-        cur = MagicMock()
-        cur.fetchone.return_value = (12345678,)
-        with patch.object(pg, '_exec_query', return_value=cur):
-            result = pg.get_wal_receive_lsn()
-        assert result == 12345678
-
-    def test_raises_on_connection_error(self):
-        """PostgresConnectionError propagates — no None returned."""
-        pg = _make_postgres()
-        with patch.object(pg, '_exec_query', side_effect=PostgresConnectionError("db down")):
-            with pytest.raises(PostgresConnectionError):
-                pg.get_wal_receive_lsn()
-
-    def test_raises_via_lwaldump_on_connection_error(self):
-        """When use_lwaldump=True, PostgresConnectionError from lwaldump propagates."""
-        config = _make_config(use_lwaldump=True)
-        mock_cmd = MagicMock()
-        mock_cmd.list_clusters.return_value = []
-        with patch('src.pg.psycopg2.connect') as mock_connect:
-            fake_conn = MagicMock()
-            fake_conn.cursor.return_value = MagicMock()
-            mock_connect.return_value = fake_conn
-            with patch.object(Postgres, 'get_role', return_value='replica'), \
-                 patch.object(Postgres, '_get_pgdata_path', return_value='/data/pg'):
-                pg = Postgres(config, mock_cmd)
-
-        with patch.object(pg, 'lwaldump', side_effect=PostgresConnectionError("db down")):
-            with pytest.raises(PostgresConnectionError):
-                pg.get_wal_receive_lsn()
 
 
 # ---------------------------------------------------------------------------

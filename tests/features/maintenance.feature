@@ -8,7 +8,6 @@ Feature: Check maintenance mode
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -23,8 +22,8 @@ Feature: Check maintenance mode
         """
         Then zookeeper "zookeeper1" has holder "pgconsul_postgresql1_1.pgconsul_pgconsul_net" for lock "/pgconsul/postgresql/leader"
         When we set value "enable" for key "/pgconsul/postgresql/maintenance" in zookeeper "zookeeper1"
-        And we wait "10.0" seconds
-        And we gracefully stop "postgres" in container "postgresql1"
+        Then zookeeper "zookeeper1" has key "/pgconsul/postgresql/maintenance/ts"
+        When we gracefully stop "postgres" in container "postgresql1"
         When we set value "disable" for key "/pgconsul/postgresql/maintenance" in zookeeper "zookeeper1"
         And we wait "10.0" seconds
         Then zookeeper "zookeeper1" has value "None" for key "/pgconsul/postgresql/maintenance"
@@ -40,7 +39,6 @@ Feature: Check maintenance mode
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -78,7 +76,6 @@ Feature: Check maintenance mode
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -132,7 +129,6 @@ Feature: Check maintenance mode
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -180,7 +176,6 @@ Feature: Check maintenance mode
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -228,7 +223,6 @@ Feature: Check maintenance mode
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -276,7 +270,6 @@ Feature: Check maintenance mode
                 global:
                     priority: 0
                     use_replication_slots: 'yes'
-                    quorum_commit: 'yes'
                 primary:
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
@@ -285,7 +278,6 @@ Feature: Check maintenance mode
                     primary_switch_checks: 1
                     min_failover_timeout: 1
                     primary_unavailability_timeout: 2
-                    primary_switch_restart: no
                 commands:
                     generate_recovery_conf: /usr/local/bin/gen_rec_conf_with_slot.sh %m %p
         """
