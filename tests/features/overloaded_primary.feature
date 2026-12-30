@@ -17,7 +17,6 @@ Feature: Overloaded postgres is not restarted prematurely by pgconsul
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
-                    allow_potential_data_loss: 'no'
                     primary_switch_checks: 1
                     min_failover_timeout: 120
                     primary_unavailability_timeout: 10
@@ -95,7 +94,6 @@ Feature: Overloaded postgres is not restarted prematurely by pgconsul
                     change_replication_type: 'yes'
                     primary_switch_checks: 1
                 replica:
-                    allow_potential_data_loss: 'no'
                     primary_switch_checks: 1
                     min_failover_timeout: 120
                     primary_unavailability_timeout: 2

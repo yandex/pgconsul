@@ -46,7 +46,6 @@ def _make_pgconsul():
         election_timeout=0,
         do_consecutive_primary_switch=False,
         max_allowed_switchover_lag_ms=0,
-        allow_potential_data_loss=False,
         close_detached_after=0.0,
         start_pooler=False,
         recovery_timeout=0.0,
@@ -102,7 +101,7 @@ class TestCandidateIsSyncWithPrimary:
         assert result is True
 
     def test_returns_false_when_lag_exceeds_limit(self):
-        """Returns False when lag exceeds limit and data loss not allowed."""
+        """Returns False when lag exceeds the limit."""
         inst = self._make()
         inst.config.max_allowed_switchover_lag_ms = 100
 
@@ -112,19 +111,6 @@ class TestCandidateIsSyncWithPrimary:
                 'replica1.example.com',
             )
         assert result is False
-
-    def test_returns_true_when_lag_exceeds_but_data_loss_allowed(self):
-        """Returns True when lag is high but allow_potential_data_loss=True."""
-        inst = self._make()
-        inst.config.max_allowed_switchover_lag_ms = 100
-        inst.config.allow_potential_data_loss = True
-
-        with patch('src.helpers.app_name_from_fqdn', return_value='replica1'):
-            result = inst._candidate_is_sync_with_primary(
-                [self._replica_info('replica1', replay_lag_msec=999)],
-                'replica1.example.com',
-            )
-        assert result is True
 
     def test_returns_false_when_candidate_not_in_replics_info(self):
         """Returns False when candidate is not in replics_info."""
@@ -291,7 +277,7 @@ class TestMakeElection:
              patch('src.main.FailoverElection') as MockElection:
             MockElection.return_value.make_election.side_effect = ElectionError("election failed")
             with patch('sys.exit') as mock_exit:
-                result = inst._make_election(replica_infos=[], allow_data_loss=False)
+                result = inst._make_election(replica_infos=[])
         assert result is False
         mock_exit.assert_not_called()
 

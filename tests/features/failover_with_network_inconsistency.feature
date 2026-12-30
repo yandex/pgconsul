@@ -19,7 +19,6 @@ Feature: Failover with network inconsistency
                     change_replication_type: 'yes'
                     primary_switch_checks: 6
                 replica:
-                    allow_potential_data_loss: 'no'
                     primary_unavailability_timeout: 2
                     primary_switch_checks: 10
                     min_failover_timeout: 1
@@ -98,7 +97,6 @@ Feature: Failover with network inconsistency
                     change_replication_type: 'yes'
                     primary_switch_checks: 6
                 replica:
-                    allow_potential_data_loss: 'no'
                     primary_unavailability_timeout: 2
                     primary_switch_checks: 10
                     min_failover_timeout: 1
@@ -199,7 +197,6 @@ Feature: Failover with network inconsistency
                     change_replication_type: 'yes'
                     primary_switch_checks: 6
                 replica:
-                    allow_potential_data_loss: 'no'
                     primary_unavailability_timeout: 2
                     primary_switch_checks: 10
                     min_failover_timeout: 1
