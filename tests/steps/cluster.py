@@ -77,31 +77,6 @@ class PGCluster(object):
             )
             self.replicas[member] = fqdn_to_member.get(stream_from_fqdn, self.primary) if stream_from_fqdn else self.primary
 
-        # add recovery.conf config to all replicas
-        #for replica in self.replicas.keys():
-        #    assert replica in self.services, 'missing config for "{name}" in compose'.format(name=replica)
-        #    members[replica].update(
-        #        {
-        #            'recovery.conf': {
-        #                'recovery_target_timeline': 'latest',
-        #                'primary_conninfo': 'host={host} application_name={app}'.format(
-        #                    host=self.member_fqdn(self.replicas[replica]), app=self.member_appname(replica)
-        #                ),
-        #                'restore_command': 'rsync -a --password-file=/etc/archive.passwd'
-        #                ' rsync://archive@pgconsul_backup1_1.pgconsul_pgconsul_net:'
-        #                '/archive/%f %p',
-        #            },
-        #            'standby.signal': {},
-        #        }
-        #    )
-        #    # add primary_slot_name to recovery.conf if we are using slots
-        #    if use_slots:
-        #        members[replica]['recovery.conf'].update(
-        #            {
-        #                'primary_slot_name': self.member_slotname(replica),
-        #            }
-        #        )
-
     def member_type(self, member):
         return self.members[member].get('type', 'pgconsul')
 
@@ -227,7 +202,7 @@ def step_cluster(context):
 
     cluster = PGCluster(yaml.safe_load(context.text) or {}, context.compose, use_slots)
 
-    context.execute_steps(""" Given a "backup" container "backup1" """)
+    context.execute_steps(""" Given a "backup" container "backup" """)
 
     zk_names = []
     # ZooKeeper containers are always started — they are the coordinator.

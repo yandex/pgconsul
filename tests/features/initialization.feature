@@ -19,7 +19,7 @@ Feature: Test that tests infrastructure works correctly.
         Given a "zookeeper" container "zookeeper1"
         Given a "zookeeper" container "zookeeper2"
         Given a "zookeeper" container "zookeeper3"
-        Given a "backup" container "backup1"
+        Given a "backup" container "backup"
         Given a "pgconsul" container "postgresql1"
         Given a replication slot "pgconsul_postgresql2_1_pgconsul_pgconsul_net" in container "postgresql1"
         Given a "pgconsul" container "postgresql2" with following config
@@ -32,7 +32,7 @@ Feature: Test that tests infrastructure works correctly.
                     server_reset_query_always: 1
             postgresql.conf:
                 fsync: 'off'
-                restore_command: 'rsync -a --password-file=/etc/archive.passwd rsync://archive@pgconsul_backup1_1.pgconsul_pgconsul_net:/archive/%f %p'
+                restore_command: 'rsync -a --password-file=/etc/archive.passwd rsync://archive@pgconsul_backup_1.pgconsul_pgconsul_net:/archive/%f %p'
         """
         Then container "postgresql2" has following config
         """
@@ -44,7 +44,7 @@ Feature: Test that tests infrastructure works correctly.
                     server_reset_query_always: 1
             postgresql.conf:
                 fsync: 'off'
-                restore_command: 'rsync -a --password-file=/etc/archive.passwd rsync://archive@pgconsul_backup1_1.pgconsul_pgconsul_net:/archive/%f %p'
+                restore_command: 'rsync -a --password-file=/etc/archive.passwd rsync://archive@pgconsul_backup_1.pgconsul_pgconsul_net:/archive/%f %p'
         """
         Then postgresql in container "postgresql2" has value "off" for option "fsync"
         Then postgresql in container "postgresql2" has value "30s" for option "checkpoint_timeout"

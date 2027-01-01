@@ -36,8 +36,8 @@ Feature: WAL upload after promote
         And we switch wal in "postgresql1" "25" times
         And we <destroy> container "postgresql1"
         Then we remember which of "postgresql2,postgresql3" became primary as "new_primary" and the other as "new_replica"
-        And wals present on backup "backup1"
-    Examples: backup1, <destroy>
+        And wals present on backup "backup"
+    Examples: backup, <destroy>
         | destroy                 |
         | stop                    |
         | disconnect from network |

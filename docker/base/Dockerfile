@@ -9,10 +9,12 @@ ARG FAULTSTORM_COMMIT=main
 
 ENV container=docker
 ENV DEBIAN_FRONTEND=noninteractive
-ENV PG_MAJOR=$PG_MAJOR
-ENV ZK_VERSION=$ZK_VERSION
 ENV LEIN_ROOT=1
 ENV USE_PGXS=1
+
+ENV PG_MAJOR=$PG_MAJOR
+ENV ZK_VERSION=$ZK_VERSION
+
 
 VOLUME /repo
 
@@ -137,6 +139,7 @@ RUN pip3 install --timeout 120 --retries 3 "faultstorm[postgres] @ ${FAULTSTORM_
     mkdir -p /usr/share/faultstorm && \
     cp "$SCRIPTS_DIR/process_freezer.supervisor.conf" /usr/share/faultstorm/process_freezer.conf
 
+
 # ---------------------------------------------------------------------------
 # Supervisor basic config
 # ---------------------------------------------------------------------------
@@ -197,7 +200,7 @@ RUN chmod 600 /etc/archive.passwd /var/lib/postgresql/.pgpass /root/.pgpass && \
     chmod 755 /usr/bin/promote /usr/local/bin/setup.sh /usr/local/bin/gen_rec_conf.sh && \
     mkdir -p  \
         /var/log/pgconsul \
-        /var/run/pgconsul \ 
+        /var/run/pgconsul \
         /var/run/postgresql \
         /var/run/postgresql/pg_stat_tmp && \
     chown postgres:postgres \

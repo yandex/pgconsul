@@ -1,8 +1,8 @@
-.PHONY: clean all
+.PHONY: clean all ensure_images
 
 PG_MAJOR=14
 ZK_VERSION=3.9.7
-FAULTSTORM_COMMIT ?= main
+FAULTSTORM_COMMIT=main
 
 BASE_IMAGE=pgconsul:base
 PGCONSUL_IMAGE=pgconsul:pgconsul
@@ -62,6 +62,7 @@ build_images:
 	docker build -t $(BASE_IMAGE) -f docker/base/Dockerfile . \
 		--build-arg PG_MAJOR=$(PG_MAJOR) \
 		--build-arg ZK_VERSION=$(ZK_VERSION) \
+		--build-arg FAULTSTORM_COMMIT=$(FAULTSTORM_COMMIT) \
 		--label pgconsul_tests
 	docker build -t $(PGCONSUL_IMAGE) -f docker/pgconsul/Dockerfile .
 	docker build -t $(ZOOKEEPER_IMAGE) -f docker/zookeeper/Dockerfile .
@@ -70,24 +71,43 @@ build_images:
 	docker build -t $(JEPSEN_IMAGE) -f docker/jepsen/Dockerfile .
 	docker build -t $(FAULTSTORM_IMAGE) -f docker/faultstorm/Dockerfile .
 
+ensure_images:
+	@missing=0; \
+	for image in $(BASE_IMAGE) $(PGCONSUL_IMAGE) $(ZOOKEEPER_IMAGE) $(BACKUP_IMAGE) $(WOODPECKER_IMAGE) $(JEPSEN_IMAGE) $(FAULTSTORM_IMAGE); do \
+		if ! docker image inspect "$$image" >/dev/null 2>&1; then \
+			echo "Image $$image is missing"; \
+			missing=1; \
+		fi; \
+	done; \
+	if [ "$$missing" -eq 1 ]; then \
+		$(MAKE) build_images; \
+	fi
 
 build_package:
-	docker build -f ./docker/dpkg/Dockerfile . --tag pgconsul_package_build:1.0 && docker run -e VERSION=$(BUILD_VERSION) -e BUILD_NUMBER=$(BUILD_NUM) pgconsul_package_build:1.0
+	docker build -f ./docker/dpkg/Dockerfile . --tag pgconsul_package_build:1.0 && \
+	docker run -e VERSION=$(BUILD_VERSION) -e BUILD_NUMBER=$(BUILD_NUM) pgconsul_package_build:1.0
 
 up:
 	docker compose -p $(PROJECT) up
 
 down:
-	docker rm -f postgresql1 postgresql2 postgresql3 postgresql4 postgresql5 \
-		zookeeper1 zookeeper2 zookeeper3 backup1 woodpecker 2>/dev/null || true
-	docker network rm pgconsul_net 2>/dev/null || true
+	docker compose -p $(PROJECT) down
+
+jepsen_up:
+	mkdir -p logs
+	docker compose -p $(PROJECT) -f jepsen-compose.yml down --remove-orphans
+	docker compose -p $(PROJECT) -f jepsen-compose.yml up -d --remove-orphans
+	sleep 2
 
 jepsen_test:
+	docker exec pgconsul_jepsen_1 /root/jepsen/run.sh >logs/jepsen.log 2>&1 && \
+	(tail -n 4 logs/jepsen.log && ./docker/jepsen/save_logs.sh) || \
+	(tail -n 18 logs/jepsen.log && ./docker/jepsen/save_logs.sh && exit 1)  
+
+jepsen_down:
 	docker compose -p $(PROJECT) -f jepsen-compose.yml down --remove-orphans
-	docker compose -p $(PROJECT) -f jepsen-compose.yml up -d
-	mkdir -p logs
-	(sleep 5; docker exec pgconsul_jepsen_1 /root/jepsen/run.sh >logs/jepsen.log 2>&1 && tail -n 4 logs/jepsen.log && ./docker/jepsen/save_logs.sh) || (./docker/jepsen/save_logs.sh && tail -n 18 logs/jepsen.log && exit 1)
-	docker compose -p $(PROJECT) -f jepsen-compose.yml down
+
+jepsen: ensure_images jepsen_up jepsen_test jepsen_down
 
 check_test:
 	PROJECT=$(PROJECT) \
@@ -95,7 +115,7 @@ check_test:
 	PG_MAJOR=$(PG_MAJOR) \
 	tox -e behave -- $(TEST_ARGS)
 
-check_test_unstoppable: build
+check_test_unstoppable: ensure_images
 	PROJECT=$(PROJECT) \
 	PGCONSUL_IMAGE=$(PGCONSUL_IMAGE) \
 	PG_MAJOR=$(PG_MAJOR) \
@@ -104,14 +124,11 @@ check_test_unstoppable: build
 lint:
 	tox -e yapf,flake8,pylint,bandit
 
-jepsen: build jepsen_test
-
-
 faultstorm_up:
-	docker compose -p $(PROJECT) down --remove-orphans
-	docker network rm $(PROJECT)_net 2>/dev/null || true
+	mkdir -p logs
 	docker compose -p $(PROJECT) -f faultstorm-compose.yml down --remove-orphans
 	docker compose -p $(PROJECT) -f faultstorm-compose.yml up -d --remove-orphans
+	sleep 2
 
 faultstorm_behave:
 	true
@@ -159,18 +176,23 @@ FAULTSTORM_SESSION_CYCLES ?= 3
 FAULTSTORM_SESSION_READ_DURATION ?= 10
 
 faultstorm_test:
-	(sleep 5; docker exec pgconsul_faultstorm_1 python3 /root/main.py --sessions $(FAULTSTORM_SESSIONS) --fault-cycles $(FAULTSTORM_SESSION_CYCLES) --read-duration $(FAULTSTORM_SESSION_READ_DURATION) >logs/faultstorm.log 2>&1 && cat logs/faultstorm.log && ./docker/faultstorm/save_logs.sh) || (./docker/faultstorm/save_logs.sh && cat logs/faultstorm.log && exit 1)
+	docker exec pgconsul_faultstorm_1 python3 /root/main.py \
+		--sessions $(FAULTSTORM_SESSIONS) \
+		--fault-cycles $(FAULTSTORM_SESSION_CYCLES) \
+		--read-duration $(FAULTSTORM_SESSION_READ_DURATION) >logs/faultstorm.log 2>&1 && \
+	(cat logs/faultstorm.log && ./docker/faultstorm/save_logs.sh) || \
+	(cat logs/faultstorm.log && ./docker/faultstorm/save_logs.sh && exit 1)
 
 faultstorm_cleanup:
 	docker compose -p $(PROJECT) -f faultstorm-compose.yml down
 
-faultstorm: build_images faultstorm_up faultstorm_behave faultstorm_test faultstorm_cleanup
+faultstorm: ensure_images faultstorm_up faultstorm_behave faultstorm_test faultstorm_cleanup
 
-check: build_images check_test
+check: ensure_images check_test
 
 check_unstoppable: build_images check_test_unstoppable
 
-check-world: clean build_images check_test jepsen_test faultstorm_test
+check-world: clean build_images check_test jepsen faultstorm
 
 mypy:
 	tox -e mypy

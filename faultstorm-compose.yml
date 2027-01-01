@@ -10,8 +10,8 @@ services:
     init: true
     labels:
       faultstorm.dc: "dc1"
-    volumes:
-     - ./docker/faultstorm/process_freezer.supervisor.conf:/etc/supervisor/conf.d/process_freezer.conf:ro
+    environment:
+      ENABLE_FREEZER: "yes"
     networks:
       pgconsul_net:
         ipv4_address: 192.168.233.10
@@ -24,8 +24,8 @@ services:
     init: true
     labels:
       faultstorm.dc: "dc2"
-    volumes:
-     - ./docker/faultstorm/process_freezer.supervisor.conf:/etc/supervisor/conf.d/process_freezer.conf:ro
+    environment:
+      ENABLE_FREEZER: "yes"
     networks:
       pgconsul_net:
         ipv4_address: 192.168.233.11
@@ -38,14 +38,14 @@ services:
     init: true
     labels:
       faultstorm.dc: "dc3"
-    volumes:
-     - ./docker/faultstorm/process_freezer.supervisor.conf:/etc/supervisor/conf.d/process_freezer.conf:ro
+    environment:
+      ENABLE_FREEZER: "yes"
     networks:
       pgconsul_net:
         ipv4_address: 192.168.233.12
-  backup1:
+  backup:
     image: pgconsul:backup
-    hostname: pgconsul_backup1_1
+    hostname: pgconsul_backup_1
     domainname: pgconsul_pgconsul_net
     init: true
     networks:
@@ -60,18 +60,18 @@ services:
     init: true
     labels:
       faultstorm.dc: "dc1"
+    environment:
+      ENABLE_RESETUP: "yes"
+      ENABLE_FREEZER: "yes"
     volumes:
      - .:/repo
-     - ./docker/pgconsul/pg_resetup.supervisor.conf:/etc/supervisor/conf.d/pg_resetup.conf:ro
-     - ./docker/faultstorm/process_freezer.supervisor.conf:/etc/supervisor/conf.d/process_freezer.conf:ro
-     - ./docker/faultstorm/pgconsul_faultstorm.conf:/etc/pgconsul.conf:ro
     extra_hosts:
      - "pgconsul_postgresql2_1.pgconsul_pgconsul_net:192.168.233.15"
      - "pgconsul_postgresql3_1.pgconsul_pgconsul_net:192.168.233.16"
      - "pgconsul_zookeeper1_1.pgconsul_pgconsul_net:192.168.233.10"
      - "pgconsul_zookeeper2_1.pgconsul_pgconsul_net:192.168.233.11"
      - "pgconsul_zookeeper3_1.pgconsul_pgconsul_net:192.168.233.12"
-     - "pgconsul_backup1_1.pgconsul_pgconsul_net:192.168.233.13"
+     - "pgconsul_backup_1.pgconsul_pgconsul_net:192.168.233.13"
     networks:
       pgconsul_net:
         ipv4_address: 192.168.233.14
@@ -84,18 +84,18 @@ services:
     init: true
     labels:
       faultstorm.dc: "dc2"
+    environment:
+      ENABLE_RESETUP: "yes"
+      ENABLE_FREEZER: "yes"
     volumes:
      - .:/repo
-     - ./docker/pgconsul/pg_resetup.supervisor.conf:/etc/supervisor/conf.d/pg_resetup.conf:ro
-     - ./docker/faultstorm/process_freezer.supervisor.conf:/etc/supervisor/conf.d/process_freezer.conf:ro
-     - ./docker/faultstorm/pgconsul_faultstorm.conf:/etc/pgconsul.conf:ro
     extra_hosts:
      - "pgconsul_postgresql1_1.pgconsul_pgconsul_net:192.168.233.14"
      - "pgconsul_postgresql3_1.pgconsul_pgconsul_net:192.168.233.16"
      - "pgconsul_zookeeper1_1.pgconsul_pgconsul_net:192.168.233.10"
      - "pgconsul_zookeeper2_1.pgconsul_pgconsul_net:192.168.233.11"
      - "pgconsul_zookeeper3_1.pgconsul_pgconsul_net:192.168.233.12"
-     - "pgconsul_backup1_1.pgconsul_pgconsul_net:192.168.233.13"
+     - "pgconsul_backup_1.pgconsul_pgconsul_net:192.168.233.13"
     networks:
       pgconsul_net:
         ipv4_address: 192.168.233.15
@@ -108,18 +108,18 @@ services:
     init: true
     labels:
       faultstorm.dc: "dc3"
+    environment:
+      ENABLE_RESETUP: "yes"
+      ENABLE_FREEZER: "yes"
     volumes:
      - .:/repo
-     - ./docker/pgconsul/pg_resetup.supervisor.conf:/etc/supervisor/conf.d/pg_resetup.conf:ro
-     - ./docker/faultstorm/process_freezer.supervisor.conf:/etc/supervisor/conf.d/process_freezer.conf:ro
-     - ./docker/faultstorm/pgconsul_faultstorm.conf:/etc/pgconsul.conf:ro
     extra_hosts:
      - "pgconsul_postgresql1_1.pgconsul_pgconsul_net:192.168.233.14"
      - "pgconsul_postgresql2_1.pgconsul_pgconsul_net:192.168.233.15"
      - "pgconsul_zookeeper1_1.pgconsul_pgconsul_net:192.168.233.10"
      - "pgconsul_zookeeper2_1.pgconsul_pgconsul_net:192.168.233.11"
      - "pgconsul_zookeeper3_1.pgconsul_pgconsul_net:192.168.233.12"
-     - "pgconsul_backup1_1.pgconsul_pgconsul_net:192.168.233.13"
+     - "pgconsul_backup_1.pgconsul_pgconsul_net:192.168.233.13"
     networks:
       pgconsul_net:
         ipv4_address: 192.168.233.16
@@ -139,7 +139,7 @@ services:
      - "pgconsul_zookeeper1_1.pgconsul_pgconsul_net:192.168.233.10"
      - "pgconsul_zookeeper2_1.pgconsul_pgconsul_net:192.168.233.11"
      - "pgconsul_zookeeper3_1.pgconsul_pgconsul_net:192.168.233.12"
-     - "pgconsul_backup1_1.pgconsul_pgconsul_net:192.168.233.13"
+     - "pgconsul_backup_1.pgconsul_pgconsul_net:192.168.233.13"
     networks:
       pgconsul_net:
         ipv4_address: 192.168.233.17
