@@ -1,7 +1,7 @@
 # Local development
 ## Build
 ```shell
-make build
+make build_images
 ```
 
 ## Test all features

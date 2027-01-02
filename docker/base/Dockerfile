@@ -118,8 +118,7 @@ RUN for attempt in 1 2 3 4 5; do \
     done && \
     tar -xzf /tmp/zookeeper.tar.gz -C /opt && \
     mv /opt/apache-zookeeper-${ZK_VERSION}-bin /opt/zookeeper && \
-    rm -f /tmp/zookeeper.tar.gz && \
-    mkdir -p /var/log/zookeeper
+    rm -f /tmp/zookeeper.tar.gz
 COPY docker/zookeeper/zoo.cfg /opt/zookeeper/conf/zoo.cfg
 
 # ---------------------------------------------------------------------------
@@ -180,7 +179,29 @@ RUN mkdir -p /archive && chown backup:backup /archive && chmod 600 /etc/rsync.se
 # ---------------------------------------------------------------------------
 COPY docker/pgconsul/pgbouncer.ini /etc/pgbouncer/pgbouncer.ini
 COPY docker/pgconsul/userlist.txt /etc/pgbouncer/userlist.txt
-RUN touch /var/log/pgbouncer.log && chown postgres:postgres /var/log/pgbouncer.log
+# Each service logs to /var/log/<service>/<service>.log. /var/log itself is
+# root:root 0755, so directories written by postgres are owned by postgres.
+RUN mkdir -p \
+        /var/log/pgconsul \
+        /var/log/postgresql \
+        /var/log/pgbouncer \
+        /var/log/zookeeper \
+        /var/log/pg_resetup \
+        /var/log/process_freezer \
+        /var/log/rsync && \
+    chown postgres:postgres \
+        /var/log/pgconsul \
+        /var/log/postgresql \
+        /var/log/pgbouncer && \
+    chmod 755 \
+        /var/log/pgconsul \
+        /var/log/postgresql \
+        /var/log/pgbouncer \
+        /var/log/zookeeper \
+        /var/log/pg_resetup \
+        /var/log/process_freezer \
+        /var/log/supervisor \
+        /var/log/rsync
 
 COPY docker/pgconsul/postgresql.conf /root/postgresql.conf
 COPY docker/pgconsul/pg_hba.conf /root/pg_hba.conf
@@ -199,14 +220,11 @@ COPY docker/pgconsul/cleanup_stale_postmaster_pid.sh /usr/local/bin/
 RUN chmod 600 /etc/archive.passwd /var/lib/postgresql/.pgpass /root/.pgpass && \
     chmod 755 /usr/bin/promote /usr/local/bin/setup.sh /usr/local/bin/gen_rec_conf.sh && \
     mkdir -p  \
-        /var/log/pgconsul \
         /var/run/pgconsul \
         /var/run/postgresql \
         /var/run/postgresql/pg_stat_tmp && \
     chown postgres:postgres \
         /etc/archive.passwd \
-        /var/log/postgresql \
-        /var/log/pgconsul \
         /var/run/pgconsul \
         /var/run/postgresql \
         /var/run/postgresql/pg_stat_tmp \

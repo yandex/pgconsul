@@ -89,13 +89,7 @@ def build_docker_sources(
                     DockerLogSource(container, "pgconsul", log_path, runner, config.docker_tail_lines)
                 )
         elif any(short.startswith(p) for p in config.docker_zookeeper_containers):
-            # ZK logs are written via supervisor to /var/log/supervisor.log.
-            # The old path (/var/log/zookeeper/zookeeper--server-<host>.log)
-            # uses the container hostname, not the docker name, and the
-            # /var/log/zookeeper/ directory is typically empty in the test
-            # image. Scan supervisor.log instead, which also captures ZK
-            # session/connection errors.
-            for log_path in config.docker_supervisor_paths:
+            for log_path in config.docker_zookeeper_paths:
                 sources.append(
                     DockerLogSource(container, "zookeeper", log_path, runner, config.docker_zk_tail_lines)
                 )

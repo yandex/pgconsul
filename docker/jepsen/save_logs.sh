@@ -1,18 +1,18 @@
 #!/bin/bash
 
+services="supervisor zookeeper pgconsul postgresql pgbouncer pg_resetup process_freezer rsync"
+
 for i in 1 2 3
 do
     mkdir -p logs/postgresql${i}
     mkdir -p logs/zookeeper${i}
-    docker exec pgconsul_postgresql${i}_1 cat \
-        /var/log/pgconsul/pgconsul.log > \
-        logs/postgresql${i}/pgconsul.log
-    docker exec pgconsul_postgresql${i}_1 cat \
-        /var/log/pgbouncer.log > \
-        logs/postgresql${i}/pgbouncer.log
-    docker exec pgconsul_postgresql${i}_1 cat \
-        /var/log/postgresql/postgresql.log > \
-        logs/postgresql${i}/postgresql.log
-    docker logs --tail all pgconsul_zookeeper${i}_1 > \
-        logs/zookeeper${i}/zk.log 2>&1
+    for service in $services
+    do
+        docker exec pgconsul_postgresql${i}_1 cat \
+            /var/log/${service}/${service}.log > \
+            logs/postgresql${i}/${service}.log 2>/dev/null || true
+        docker exec pgconsul_zookeeper${i}_1 cat \
+            /var/log/${service}/${service}.log > \
+            logs/zookeeper${i}/${service}.log 2>/dev/null || true
+    done
 done
