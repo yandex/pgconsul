@@ -1,7 +1,7 @@
 # Local development
 ## Build
 ```shell
-make build
+make build_images
 ```
 
 ## Test all features
@@ -43,12 +43,16 @@ Flags:
 
 ## Manual test
 ```shell
-TEST_ARGS='-i manual_test.feature' make check_test
+make up
 ```
-After launch this command you have 10 hours for manual test with setup:
+Starts standard set of containers for manual testing:
 - 3 zookeeper
 - 3 postgresql + pgconsul + pgbouncer
 - woodpecker for test load
+After testings containers should be removed with
+```shell
+make down
+```
 
 ## Run unstoppable tests (continue on failure)
 ```shell

@@ -174,27 +174,17 @@ def after_step(context, step):
             hostname = container.attrs['Config']['Hostname']
             cont_base_dir = os.path.join(base_dir, step.filename, str(step.line), hostname)
             os.makedirs(cont_base_dir, exist_ok=True)
-            log_files = [
-                ('/var/log/', 'supervisor.log'),
-            ]
-            if "zookeeper" in hostname:
-                log_files += [
-                    ('/var/log/zookeeper', 'zookeeper--server-{hostname}.log'.format(hostname=hostname))
-                ]
-            elif "backup" in hostname:
-                log_files += [
-                    ('/var/log', 'rsync.log')
-                ]
-            else:
-                log_files += [
-                    ('/var/log/', 'supervisor.log'),
-                    ('/var/log/pgconsul', 'pgconsul.log'),
-                    ('/var/log/postgresql', 'postgresql.log'),
-                    ('/var/log/postgresql', 'pgbouncer.log'),
-                    ('/tmp', 'rsync.log'),
-                ]
-            for log_path, log_file in log_files:
-                extract_log_file(container, cont_base_dir, log_path, log_file)
+            for service in (
+                'supervisor',
+                'zookeeper',
+                'pgconsul',
+                'postgresql',
+                'pgbouncer',
+                'pg_resetup',
+                'process_freezer',
+                'rsync',
+            ):
+                extract_log_file(container, cont_base_dir, f'/var/log/{service}', f'{service}.log')
 
         print('Logs for this run were placed in dir %s' % base_dir)
 

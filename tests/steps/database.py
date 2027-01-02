@@ -13,12 +13,11 @@ from psycopg2.errors import DuplicateObject
 
 class Postgres(object):
     def __init__(
-        self, host='localhost', dbname='postgres', user='postgres', port='5432', autocommit=True
+        self, host='localhost', dbname='postgres', user='repl', password='repl', port='5432', autocommit=True, async_=False
     ):
         self.conn = None
         try:
-            self.conn = psycopg2.connect(user=user, host=host, port=port, dbname=dbname)
-
+            self.conn = psycopg2.connect(user=user, password=password, host=host, port=port, dbname=dbname, async_=async_)
             self.conn.autocommit = autocommit
             self.cursor = self.conn.cursor(cursor_factory=RealDictCursor)
         except Exception as error:
@@ -157,7 +156,7 @@ class Postgres(object):
             SELECT count(1) as cnt FROM pg_database WHERE datname = '{database}'
         """.format(database=database)
         )
-        
+
         if self.cursor.fetchone()['cnt'] == 0:
             self.cursor.execute(
                 """
